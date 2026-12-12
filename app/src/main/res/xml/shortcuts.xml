@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutId="sadapay"
+        android:shortcutShortLabel="@string/shortcut_sadapay">
+        <intent
+            android:action="com.hashir.hisaab.QUICK_ADD"
+            android:targetClass="com.hashir.hisaab.MainActivity"
+            android:targetPackage="com.hashir.hisaab">
+            <extra android:name="account" android:value="SadaPay" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutId="expense"
+        android:shortcutShortLabel="@string/shortcut_expense">
+        <intent
+            android:action="com.hashir.hisaab.QUICK_ADD"
+            android:targetClass="com.hashir.hisaab.MainActivity"
+            android:targetPackage="com.hashir.hisaab" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_task"
+        android:shortcutId="task"
+        android:shortcutShortLabel="@string/shortcut_task">
+        <intent
+            android:action="com.hashir.hisaab.ADD_TASK"
+            android:targetClass="com.hashir.hisaab.MainActivity"
+            android:targetPackage="com.hashir.hisaab" />
+    </shortcut>
+</shortcuts>

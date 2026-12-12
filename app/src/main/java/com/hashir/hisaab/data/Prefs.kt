@@ -1,0 +1,73 @@
+package com.hashir.hisaab.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Small settings store. Values are exposed as a StateFlow snapshot so screens update when they change. */
+class Prefs(context: Context) {
+    private val sp: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    data class Snapshot(
+        val currency: String,
+        val accounts: List<String>,
+        val sheetUrl: String,
+        val sheetToken: String,
+        val syncHours: Int,
+        val lastSyncAt: Long,
+        val lastSyncMessage: String,
+        val autoAccept: Boolean,
+        val smsEnabled: Boolean,
+        val learnMode: Boolean,
+        val watchedApps: Map<String, String>,
+        val startOfMonthDay: Int,
+        val askedNotificationPerm: Boolean,
+    )
+
+    private val _state = MutableStateFlow(read())
+    val state: StateFlow<Snapshot> get() = _state
+    val now: Snapshot get() = _state.value
+
+    private fun read() = Snapshot(
+        currency = sp.getString("currency", "Rs") ?: "Rs",
+        accounts = (sp.getString("accounts", null) ?: DEFAULT_ACCOUNTS)
+            .split("|").map { it.trim() }.filter { it.isNotEmpty() },
+        sheetUrl = sp.getString("sheetUrl", "") ?: "",
+        sheetToken = sp.getString("sheetToken", "") ?: "",
+        syncHours = sp.getInt("syncHours", 6),
+        lastSyncAt = sp.getLong("lastSyncAt", 0),
+        lastSyncMessage = sp.getString("lastSyncMessage", "") ?: "",
+        autoAccept = sp.getBoolean("autoAccept", false),
+        smsEnabled = sp.getBoolean("smsEnabled", false),
+        learnMode = sp.getBoolean("learnMode", false),
+        watchedApps = parseApps(sp.getString("watchedApps", null) ?: DEFAULT_APPS),
+        startOfMonthDay = sp.getInt("startOfMonthDay", 1),
+        askedNotificationPerm = sp.getBoolean("askedNotificationPerm", false),
+    )
+
+    fun edit(block: SharedPreferences.Editor.() -> Unit) {
+        sp.edit().apply(block).apply()
+        _state.value = read()
+    }
+
+    fun setAccounts(list: List<String>) = edit { putString("accounts", list.joinToString("|")) }
+    fun setWatchedApps(map: Map<String, String>) =
+        edit { putString("watchedApps", map.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+
+    companion object {
+        const val DEFAULT_ACCOUNTS = "Cash|SadaPay|UBL|Easypaisa|NayaPay"
+
+        /** Package name = account it belongs to. Editable in Settings > Detection. */
+        const val DEFAULT_APPS = "pk.com.telenor.phoenix=Easypaisa\n" +
+            "com.nayapay.app=NayaPay\n" +
+            "app.com.brd=UBL\n" +
+            "com.sadapay.app=SadaPay"
+
+        fun parseApps(s: String): Map<String, String> = s.lines()
+            .mapNotNull { line ->
+                val i = line.indexOf('=')
+                if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
+            }.filter { it.first.isNotEmpty() }.toMap()
+    }
+}

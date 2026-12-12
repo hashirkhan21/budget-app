@@ -1,0 +1,123 @@
+package com.hashir.hisaab.sync
+
+import com.hashir.hisaab.data.Repo
+import com.hashir.hisaab.data.Txn
+import com.hashir.hisaab.data.TxnSource
+import com.hashir.hisaab.data.TxnStatus
+import com.hashir.hisaab.data.TxnType
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * The app is the main copy of your money data. Each sync sends what changed (new, edited and
+ * deleted transactions) to the Sheet, and brings back anything the script found in your
+ * Gmail (UBL alert emails), which lands in the app's inbox for you to confirm.
+ */
+class SyncEngine(private val repo: Repo) {
+
+    data class Result(val pushed: Int, val imported: Int)
+
+    suspend fun sync(): Result {
+        val p = repo.prefs.now
+        require(p.sheetUrl.isNotBlank()) { "Add your Sheet link in Settings first" }
+        val cats = repo.db.categories().allOnce().associateBy { it.id }
+
+        val dirty = repo.db.txns().dirty().filter { it.deleted || it.status == TxnStatus.CONFIRMED }
+        val arr = JSONArray()
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        dirty.forEach { t ->
+            arr.put(JSONObject().apply {
+                put("id", t.id)
+                put("date", dateFmt.format(Date(t.timestamp)))
+                put("timestamp", t.timestamp)
+                put("type", t.type)
+                put("amount", t.amount)
+                put("category", t.categoryId?.let { cats[it]?.name } ?: "")
+                put("account", t.account)
+                put("merchant", t.merchant)
+                put("note", t.note)
+                put("source", t.source)
+                put("deleted", t.deleted)
+                put("updatedAt", t.updatedAt)
+            })
+        }
+        val reply = SheetClient.call(p.sheetUrl, JSONObject().apply {
+            put("token", p.sheetToken)
+            put("action", "sync")
+            put("transactions", arr)
+        })
+        dirty.forEach { repo.db.txns().markClean(it.id, it.updatedAt) }
+        repo.db.txns().purgeDeleted()
+
+        // Things the script found in Gmail.
+        val inbox = reply.optJSONArray("inbox") ?: JSONArray()
+        val ackIds = JSONArray()
+        var imported = 0
+        for (i in 0 until inbox.length()) {
+            val o = inbox.getJSONObject(i)
+            val id = o.optString("id")
+            if (id.isBlank()) continue
+            val amount = o.optDouble("amount", Double.NaN)
+            if (!amount.isNaN() && amount > 0) {
+                val t = repo.addDetected(
+                    amount = amount,
+                    isIncome = o.optString("type") == TxnType.INCOME,
+                    merchant = o.optString("merchant"),
+                    account = o.optString("account").ifBlank { "UBL" },
+                    source = TxnSource.EMAIL,
+                    at = o.optLong("timestamp", System.currentTimeMillis()),
+                    rawText = o.optString("raw"),
+                    id = id,
+                )
+                if (t != null) imported++
+            }
+            ackIds.put(id)
+        }
+        if (ackIds.length() > 0) {
+            SheetClient.call(p.sheetUrl, JSONObject().apply {
+                put("token", p.sheetToken)
+                put("action", "ack")
+                put("ids", ackIds)
+            })
+        }
+        return Result(dirty.size, imported)
+    }
+
+    /** Brings every transaction back from the Sheet, for a new phone or a reinstall. */
+    suspend fun restore(): Int {
+        val p = repo.prefs.now
+        val reply = SheetClient.call(p.sheetUrl, JSONObject().apply {
+            put("token", p.sheetToken)
+            put("action", "restore")
+        })
+        val cats = repo.db.categories().allOnce()
+        val arr = reply.optJSONArray("transactions") ?: JSONArray()
+        var n = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val id = o.optString("id")
+            if (id.isBlank()) continue
+            if (repo.db.txns().get(id) != null) continue
+            val catName = o.optString("category")
+            val type = if (o.optString("type") == TxnType.INCOME) TxnType.INCOME else TxnType.EXPENSE
+            val t = Txn(
+                id = id,
+                amount = o.optDouble("amount", 0.0),
+                type = type,
+                categoryId = cats.firstOrNull { it.name.equals(catName, true) }?.id,
+                account = o.optString("account", "Cash"),
+                merchant = o.optString("merchant"),
+                note = o.optString("note"),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                source = o.optString("source", TxnSource.MANUAL),
+                dirty = false,
+            )
+            repo.db.txns().insertIgnore(t)
+            n++
+        }
+        return n
+    }
+}
