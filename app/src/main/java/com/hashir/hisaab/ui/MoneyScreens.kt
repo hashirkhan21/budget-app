@@ -187,7 +187,7 @@ fun HomeScreen(nav: NavHostController) {
                 }
             }
             if (offset == 0 && soon.isNotEmpty()) item {
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), onClick = { nav.navigate("recurring") }) {
+                Card(onClick = { nav.navigate("recurring") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Bills in the next 7 days", style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.height(6.dp))

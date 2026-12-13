@@ -51,7 +51,19 @@ What happens after that:
 - The **Summary** tab shows this month by category and month-by-month totals.
 - The app is the main copy. Edits made by hand in the Sheet are overwritten when that transaction changes in the app. **Restore from Sheet** brings everything back on a new phone.
 
+**Already set the script up before?** Paste the new `sheet/Code.gs` over the old one (keep your own `TOKEN` and `EMAIL_SOURCES` lines), then **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The URL stays the same. This adds the **To account** and **Main category** columns and a "by main category" table on the Summary tab.
+
 "Anyone" access only means the link works without a Google sign-in; without the secret word the script refuses every request.
+
+## 5. Getting the most out of it
+
+- **Balances:** Settings > Accounts and balances. Tap an account and type what's in it now. From then on its balance follows what you add.
+- **Transfers:** when you move money between your own accounts (say UBL to SadaPay), pick **Transfer** when adding. It changes both balances and isn't counted as spending.
+- **Main categories:** Settings > Categories and budgets > **New main category**, for example Office. Tick the categories that belong under it (make separate ones like "Office travel" and "Office food" so they don't mix with personal travel and food). The **Dashboard** then shows Office as one line you can open.
+- **Dashboard:** Home > Dashboard. Pick This month, Last month, 3 or 6 months, This year, All time or your own dates, and filter by account.
+- **Calculator:** type sums like `450+120` or `1200÷3` in the amount box.
+- **Widget:** long-press your home screen > Widgets > Hisaab.
+- **App lock:** Settings > Privacy > Lock the app (uses your phone's fingerprint, face or screen lock).
 
 ## Building it yourself
 
