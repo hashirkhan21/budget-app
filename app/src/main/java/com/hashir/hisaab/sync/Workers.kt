@@ -89,6 +89,7 @@ class DailyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val repo = (applicationContext as HisaabApp).repo
         repo.db.detection().trim(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
         MonthlyRecap.maybeSend(applicationContext)
+        com.hashir.hisaab.detect.ListenerHealth.nudge(applicationContext)
         com.hashir.hisaab.widget.HisaabWidget.refresh(applicationContext)
         return Result.success()
     }

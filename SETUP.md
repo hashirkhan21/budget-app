@@ -30,6 +30,8 @@ None of SadaPay, UBL, Easypaisa or NayaPay offer a way for outside apps to conne
 
 **Turning on notification reading.** Settings > Find payments > **Turn on**, then switch on Hisaab. Because the app wasn't installed from the Play Store, Android may grey the switch out. Then: **App info > ⋮ (top right) > Allow restricted settings**, and try again. The same applies to the SMS permission.
 
+**If payments stop being picked up** (most often right after installing a new version): open Settings > Find payments. If the top card is red and says Android isn't sending notifications to Hisaab, tap **Reconnect**. If it stays red, switch Hisaab off and on again under Notification access, and turn on Autostart for Hisaab. The "Last read from each app" list shows when each app last sent something Hisaab could read. SadaPay may not show any notification for money you send from inside its app; add those with the widget's + SadaPay button.
+
 Found payments wait in the inbox on the Home screen for a tap to confirm. Turn on **Add found payments without asking** once you trust it.
 
 If a message is missed or read wrong: Settings > **Detection log and message tester** shows everything that was read. Tap **Copy** (long numbers are hidden) and send it over, so the reading rules can be tuned.

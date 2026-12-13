@@ -13,12 +13,13 @@ object Detector {
         val r = repo
         val hash = sha1("$sender|$text")
         if (r.db.detection().seen(hash, at - TWO_DAYS) > 0) return
-        val parsed = if (account != null) TxnParser.parse(text) else null
+        val parsed = if (account != null) TxnParser.parse(text, fromWallet = true) else null
         var txnId: String? = null
         if (parsed != null && account != null) {
             txnId = r.addDetected(
                 amount = parsed.amount, isIncome = parsed.isIncome, merchant = parsed.merchant,
                 account = account, source = source, at = at, rawText = text,
+                forcePending = !parsed.sure,
             )?.id
         }
         r.db.detection().insert(

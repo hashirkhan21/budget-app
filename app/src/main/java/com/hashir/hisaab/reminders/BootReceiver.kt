@@ -4,12 +4,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.hashir.hisaab.HisaabApp
+import com.hashir.hisaab.detect.ListenerHealth
 import kotlinx.coroutines.launch
 
-/** Alarms are wiped when the phone restarts or the clock changes, so put them back. */
+/**
+ * Alarms are wiped when the phone restarts or the clock changes, so put them back.
+ * After a restart or an update, also reconnect the notification reader, which Android
+ * doesn't always do by itself on Xiaomi phones.
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as HisaabApp
+        val action = intent.action
+        if (action == Intent.ACTION_MY_PACKAGE_REPLACED || action == Intent.ACTION_BOOT_COMPLETED) {
+            ListenerHealth.nudge(context, force = action == Intent.ACTION_MY_PACKAGE_REPLACED)
+        }
         val pending = goAsync()
         app.appScope.launch {
             try { app.repo.rescheduleAll() } finally { pending.finish() }

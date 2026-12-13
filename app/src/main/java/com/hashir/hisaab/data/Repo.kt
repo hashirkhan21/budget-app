@@ -93,6 +93,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
     suspend fun addDetected(
         amount: Double, isIncome: Boolean, merchant: String, account: String,
         source: String, at: Long, rawText: String, id: String? = null,
+        forcePending: Boolean = false,
     ): Txn? {
         if (id != null && db.txns().get(id) != null) return null
         val window = 15 * 60 * 1000L
@@ -103,7 +104,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         val catName = CategoryGuess.guess(merchant + " " + rawText, isIncome)
         val catId = learnedCategory(merchant, isIncome) ?: cats.firstOrNull { it.name.equals(catName, true) && it.isIncome == isIncome }?.id
             ?: cats.firstOrNull { it.isIncome == isIncome && (it.name == "Other" || it.name == "Other income") }?.id
-        val auto = prefs.now.autoAccept
+        val auto = prefs.now.autoAccept && !forcePending
         val t = Txn(
             id = id ?: java.util.UUID.randomUUID().toString(),
             amount = amount,

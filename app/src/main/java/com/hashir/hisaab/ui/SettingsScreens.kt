@@ -68,6 +68,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -94,11 +95,13 @@ import com.hashir.hisaab.data.Prefs
 import com.hashir.hisaab.data.Recurring
 import com.hashir.hisaab.data.TxnType
 import com.hashir.hisaab.detect.Detector
+import com.hashir.hisaab.detect.ListenerHealth
 import com.hashir.hisaab.detect.TxnParser
 import com.hashir.hisaab.repo
 import com.hashir.hisaab.sync.SyncEngine
 import com.hashir.hisaab.sync.Workers
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -782,6 +785,10 @@ fun DetectionScreen(nav: NavHostController) {
     val prefs by repo.prefs.state.collectAsState()
     val log by remember { repo.db.detection().recent() }.collectAsState(initial = emptyList())
     val listenerOn = rememberOnResume { hasNotificationAccess(ctx) }
+    // Checked every two seconds while this screen is open, so Reconnect shows its result.
+    val connected by produceState(ListenerHealth.connected) {
+        while (true) { value = ListenerHealth.connected; delay(2000) }
+    }
     var test by remember { mutableStateOf("") }
     var apps by remember(prefs.watchedApps) {
         mutableStateOf(prefs.watchedApps.entries.joinToString("\n") { "${it.key}=${it.value}" })
@@ -791,19 +798,36 @@ fun DetectionScreen(nav: NavHostController) {
     Scaffold(topBar = { BackBar("Find payments", { nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
+                val healthy = listenerOn && connected
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = if (listenerOn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
+                        containerColor = if (healthy) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
                     ),
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (listenerOn) "Notification reading is on" else "Notification reading is off", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Hisaab reads notifications only from the apps listed below, on the phone. It never logs in to your " +
-                                "accounts and never sees your PIN or password.",
-                            style = MaterialTheme.typography.bodySmall,
+                            when {
+                                !listenerOn -> "Notification reading is off"
+                                !connected -> "Access is on, but Android isn't sending notifications to Hisaab"
+                                else -> "Reading notifications"
+                            },
+                            fontWeight = FontWeight.SemiBold,
                         )
+                        if (listenerOn && !connected) {
+                            Text(
+                                "This usually happens after an update or when Xiaomi's battery saver closes the app. " +
+                                    "Tap Reconnect. If this card stays red, turn Hisaab off and on again under Notification access, " +
+                                    "and turn on Autostart.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Text(
+                                "Hisaab reads notifications only from the apps listed below, on the phone. It never logs in to your " +
+                                    "accounts and never sees your PIN or password.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         if (!listenerOn) {
                             Text(
                                 "If the switch is greyed out: open App info for Hisaab, tap ⋮ at the top right, choose " +
@@ -811,13 +835,39 @@ fun DetectionScreen(nav: NavHostController) {
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { ctx.tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
-                                Text(if (listenerOn) "Change" else "Turn on")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (listenerOn && !connected) Button(onClick = {
+                                ListenerHealth.nudge(ctx, force = true)
+                                Toast.makeText(ctx, "Reconnecting…", Toast.LENGTH_SHORT).show()
+                            }) { Text("Reconnect") }
+                            val access = @Composable {
+                                Text(if (!listenerOn) "Turn on" else if (connected) "Change" else "Notification access")
                             }
+                            if (listenerOn && !connected) OutlinedButton(onClick = { ctx.tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { access() }
+                            else Button(onClick = { ctx.tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { access() }
+                            if (!healthy) OutlinedButton(onClick = { nav.navigate("battery") }) { Text("Autostart") }
                             if (!listenerOn) OutlinedButton(onClick = { ctx.tryStart(ctx.appDetails()) }) { Text("App info") }
                         }
                     }
+                }
+            }
+
+            item { SectionTitle("Last read from each app") }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    prefs.watchedApps.entries.distinctBy { it.value }.forEach { (pkg, account) ->
+                        val last = log.firstOrNull { it.sender == pkg }
+                        Text(
+                            "$account: " + (last?.let { Fmt.dayTime(ctx, it.at) } ?: "nothing in the last 30 days"),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        "SadaPay may not show a notification when you send money from inside its app, so there's nothing to read. " +
+                            "Use the widget's + SadaPay button for those.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
 
@@ -827,11 +877,12 @@ fun DetectionScreen(nav: NavHostController) {
                     OutlinedTextField(test, { test = it }, label = { Text("Paste a payment notification or SMS") },
                         minLines = 2, modifier = Modifier.fillMaxWidth())
                     if (test.isNotBlank()) {
-                        val p = TxnParser.parse(test)
+                        val p = TxnParser.parse(test, fromWallet = true)
                         Text(
                             if (p == null) "Not recognised as a payment."
                             else "${if (p.isIncome) "Received" else "Spent"} ${Money.fmt(p.amount, prefs.currency)}" +
-                                (if (p.merchant.isNotBlank()) (if (p.isIncome) " from " else " to ") + p.merchant else ""),
+                                (if (p.merchant.isNotBlank()) (if (p.isIncome) " from " else " to ") + p.merchant else "") +
+                                (if (!p.sure) " (not sure which way, so it waits in your inbox)" else ""),
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp),
                         )
                     }

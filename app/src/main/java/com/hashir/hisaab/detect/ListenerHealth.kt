@@ -1,0 +1,37 @@
+package com.hashir.hisaab.detect
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.service.notification.NotificationListenerService
+import androidx.core.app.NotificationManagerCompat
+
+/**
+ * Android sometimes stops sending notifications to Hisaab even though access is still on,
+ * most often right after an update or after Xiaomi's battery saver closes the app.
+ * This asks Android to connect the reader again. It costs nothing when it's already connected.
+ */
+object ListenerHealth {
+    /** True while Android is handing notifications to Hisaab in this run of the app. */
+    @Volatile var connected = false
+    @Volatile var connectedAt = 0L
+    @Volatile var lastSeenAt = 0L
+
+    fun hasAccess(ctx: Context) =
+        NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
+
+    /** Reconnects the reader if access is on. [force] also resets the service, which is what fixes it after an update. */
+    fun nudge(ctx: Context, force: Boolean = false) {
+        if (!hasAccess(ctx)) return
+        if (connected && !force) return
+        val cn = ComponentName(ctx, BankNotificationListener::class.java)
+        if (force || !connected) {
+            try {
+                val pm = ctx.packageManager
+                pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+                pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            } catch (_: Exception) { }
+        }
+        try { NotificationListenerService.requestRebind(cn) } catch (_: Exception) { }
+    }
+}

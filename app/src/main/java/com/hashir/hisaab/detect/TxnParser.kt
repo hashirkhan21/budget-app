@@ -7,7 +7,8 @@ package com.hashir.hisaab.detect
  * words to the lists below, or try the message in Settings > Detection > Test a message.
  */
 object TxnParser {
-    data class Parsed(val amount: Double, val isIncome: Boolean, val merchant: String)
+    /** [sure] is false when the message gave no clue which way the money went, so it waits for you to check. */
+    data class Parsed(val amount: Double, val isIncome: Boolean, val merchant: String, val sure: Boolean = true)
 
     private val opt = setOf(RegexOption.IGNORE_CASE)
 
@@ -24,34 +25,61 @@ object TxnParser {
         opt
     )
 
+    /** An amount with no Rs or PKR next to it, like "You sent 1,500 to Ali". Only used for listed wallet apps. */
+    private val bareAmountRe = Regex(
+        "\\b(?:amount|amt|sent|paid|received|transferred|of|for)\\s*:?\\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]{1,2})?|[0-9]{1,7}(?:\\.[0-9]{1,2})?)\\b",
+        opt
+    )
+
     private val expenseWords = listOf(
         "sent", "paid", "debited", "debit of", "transferred", "transfer of", "transfer to", "withdrawn",
         "withdrawal", "purchase", "purchased", "spent", "payment of", "payment to", "made a payment",
         "deducted", "charged", "bill paid", "bill payment", "mobile load", "easyload", "top-up", "topup",
-        "top up", "from your", "you have paid", "pos txn", "atm",
+        "top up", "from your", "you have paid", "pos txn", "atm", "you sent", "money sent", "paid to", "sent to",
+        "transfer successful", "successfully transferred", "transfer completed", "payment successful", "debit alert",
+        "debit", "outgoing", "card transaction", "online transaction", "spent at",
     )
 
     private val incomeWords = listOf(
         "received", "credited", "credit of", "deposited", "deposit of", "added to your", "refund",
         "refunded", "cashback", "sent you", "has sent", "transferred to your", "sent to your",
-        "you got", "incoming", "salary", "into your",
+        "you got", "incoming", "salary", "into your", "you received", "money received", "received from",
+        "credit alert", "has been added", "added money", "top-up received",
+    )
+
+    /** Phrases that settle the direction on their own, ahead of the general words above. */
+    private val sureExpense = listOf(
+        "you sent", "you have sent", "you've sent", "you paid", "you have paid", "you've paid", "paid to",
+        "spent at", "debited from your", "deducted from your",
+    )
+    private val sureIncome = listOf(
+        "received from", "you received", "you have received", "you've received", "you got", "you've got",
+        "credited to your", "sent you", "has sent you", "added to your",
     )
 
     fun looksLikeMoney(text: String) = amountRe.containsMatchIn(text)
 
-    fun parse(raw: String): Parsed? {
+    /**
+     * [fromWallet] is true for the banking apps you listed. Their alerts are trusted a little more:
+     * an amount without Rs is accepted, and an alert with no clue about direction is kept as spending
+     * for you to check rather than dropped.
+     */
+    fun parse(raw: String, fromWallet: Boolean = false): Parsed? {
         val text = raw.replace('\n', ' ').replace(Regex("\\s+"), " ")
         if (skip.containsMatchIn(text)) return null
-        val amount = findAmount(text) ?: return null
+        val amount = findAmount(text) ?: (if (fromWallet) findBareAmount(text) else null) ?: return null
         if (amount <= 0) return null
 
-        val lower = text.lowercase()
+        val lower = text.lowercase().replace('\u2019', '\'')
             .replace("credit card", "creditcard")
             .replace("debit card", "debitcard")
-        val e = earliest(lower, expenseWords)
-        val i = earliest(lower, incomeWords)
+        val se = earliest(lower, sureExpense)
+        val si = earliest(lower, sureIncome)
+        val e = if (se != null || si != null) se else earliest(lower, expenseWords)
+        val i = if (se != null || si != null) si else earliest(lower, incomeWords)
         val isIncome = when {
-            e == null && i == null -> return null
+            e == null && i == null ->
+                return if (fromWallet) Parsed(amount, false, merchant(text, false), sure = false) else null
             e == null -> true
             i == null -> false
             else -> i <= e
@@ -65,6 +93,16 @@ object TxnParser {
             if ("bal" in before || "limit" in before || "available" in before || "avl" in before) continue
             val num = (m.groups[1]?.value ?: m.groups[2]?.value ?: continue).replace(",", "")
             return num.toDoubleOrNull() ?: continue
+        }
+        return null
+    }
+
+    private fun findBareAmount(text: String): Double? {
+        for (m in bareAmountRe.findAll(text)) {
+            val before = text.substring(maxOf(0, m.range.first - 22), m.range.first).lowercase()
+            if ("bal" in before || "limit" in before || "available" in before) continue
+            val v = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
+            if (v > 0) return v
         }
         return null
     }

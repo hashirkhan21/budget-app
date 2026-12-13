@@ -49,6 +49,7 @@ import com.hashir.hisaab.data.Txn
 import com.hashir.hisaab.reminders.Notifier
 import com.hashir.hisaab.sync.RecurringRunner
 import com.hashir.hisaab.ui.AccountsScreen
+import com.hashir.hisaab.detect.ListenerHealth
 import com.hashir.hisaab.ui.BatteryHelpScreen
 import com.hashir.hisaab.ui.CategoriesScreen
 import com.hashir.hisaab.ui.DashboardScreen
@@ -118,6 +119,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         val app = application as HisaabApp
         app.appScope.launch { RecurringRunner.run(app) }
+        ListenerHealth.nudge(this)
     }
 
     companion object {
