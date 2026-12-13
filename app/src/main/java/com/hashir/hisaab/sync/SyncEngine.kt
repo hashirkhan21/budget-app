@@ -24,6 +24,7 @@ class SyncEngine(private val repo: Repo) {
         val p = repo.prefs.now
         require(p.sheetUrl.isNotBlank()) { "Add your Sheet link in Settings first" }
         val cats = repo.db.categories().allOnce().associateBy { it.id }
+        val groups = repo.db.groups().allOnce().associateBy { it.id }
 
         val dirty = repo.db.txns().dirty().filter { it.deleted || it.status == TxnStatus.CONFIRMED }
         val arr = JSONArray()
@@ -42,6 +43,8 @@ class SyncEngine(private val repo: Repo) {
                 put("source", t.source)
                 put("deleted", t.deleted)
                 put("updatedAt", t.updatedAt)
+                put("toAccount", t.toAccount)
+                put("group", t.categoryId?.let { cats[it]?.groupId }?.let { groups[it]?.name } ?: "")
             })
         }
         val reply = SheetClient.call(p.sheetUrl, JSONObject().apply {
@@ -102,12 +105,18 @@ class SyncEngine(private val repo: Repo) {
             if (id.isBlank()) continue
             if (repo.db.txns().get(id) != null) continue
             val catName = o.optString("category")
-            val type = if (o.optString("type") == TxnType.INCOME) TxnType.INCOME else TxnType.EXPENSE
+            val type = when (o.optString("type")) {
+                TxnType.INCOME -> TxnType.INCOME
+                TxnType.TRANSFER -> TxnType.TRANSFER
+                else -> TxnType.EXPENSE
+            }
             val t = Txn(
                 id = id,
                 amount = o.optDouble("amount", 0.0),
                 type = type,
-                categoryId = cats.firstOrNull { it.name.equals(catName, true) }?.id,
+                categoryId = if (type == TxnType.TRANSFER) null
+                    else cats.firstOrNull { it.name.equals(catName, true) && it.isIncome == (type == TxnType.INCOME) }?.id,
+                toAccount = o.optString("toAccount"),
                 account = o.optString("account", "Cash"),
                 merchant = o.optString("merchant"),
                 note = o.optString("note"),

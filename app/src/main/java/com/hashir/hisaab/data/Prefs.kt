@@ -23,6 +23,14 @@ class Prefs(context: Context) {
         val watchedApps: Map<String, String>,
         val startOfMonthDay: Int,
         val askedNotificationPerm: Boolean,
+        /** Starting amount per account, so balances match what the banking app shows. */
+        val openingBalances: Map<String, Double>,
+        /** Carry each category's unspent (or overspent) budget into the next month. */
+        val rollover: Boolean,
+        /** Ask for fingerprint, face or screen lock when opening the app. */
+        val appLock: Boolean,
+        /** Start of the last budget month a monthly summary was sent for. */
+        val lastRecap: Long,
     )
 
     private val _state = MutableStateFlow(read())
@@ -44,6 +52,11 @@ class Prefs(context: Context) {
         watchedApps = parseApps(sp.getString("watchedApps", null) ?: DEFAULT_APPS),
         startOfMonthDay = sp.getInt("startOfMonthDay", 1),
         askedNotificationPerm = sp.getBoolean("askedNotificationPerm", false),
+        openingBalances = parseApps(sp.getString("openingBalances", "") ?: "")
+            .mapNotNull { (k, v) -> v.toDoubleOrNull()?.let { k to it } }.toMap(),
+        rollover = sp.getBoolean("rollover", false),
+        appLock = sp.getBoolean("appLock", false),
+        lastRecap = sp.getLong("lastRecap", 0),
     )
 
     fun edit(block: SharedPreferences.Editor.() -> Unit) {
@@ -52,6 +65,12 @@ class Prefs(context: Context) {
     }
 
     fun setAccounts(list: List<String>) = edit { putString("accounts", list.joinToString("|")) }
+    fun setOpening(account: String, amount: Double) {
+        val m = now.openingBalances.toMutableMap()
+        if (amount == 0.0) m.remove(account) else m[account] = amount
+        edit { putString("openingBalances", m.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+    }
+
     fun setWatchedApps(map: Map<String, String>) =
         edit { putString("watchedApps", map.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
 

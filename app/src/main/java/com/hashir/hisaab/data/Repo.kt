@@ -3,6 +3,7 @@ package com.hashir.hisaab.data
 import android.content.Context
 import com.hashir.hisaab.reminders.AlarmScheduler
 import com.hashir.hisaab.reminders.Notifier
+import com.hashir.hisaab.widget.HisaabWidget
 import kotlinx.coroutines.flow.first
 
 class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
@@ -13,17 +14,41 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
 
     // ---------- Money ----------
 
-    suspend fun saveTxn(t: Txn) {
+    suspend fun saveTxn(input: Txn) {
+        val t = if (input.type == TxnType.TRANSFER) input.copy(categoryId = null)
+        else input.copy(toAccount = "")
         val before = db.txns().get(t.id)
         val now = System.currentTimeMillis()
         db.txns().upsert(t.copy(dirty = true, updatedAt = now))
         if (t.status == TxnStatus.CONFIRMED && t.type == TxnType.EXPENSE) {
             checkBudget(t, before)
         }
+        if (t.status == TxnStatus.CONFIRMED) learn(t)
+        HisaabWidget.refresh(context)
     }
 
     suspend fun deleteTxn(t: Txn) {
         db.txns().upsert(t.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
+        HisaabWidget.refresh(context)
+    }
+
+    private fun payeeKey(merchant: String) = merchant.trim().lowercase()
+
+    /** Remembers the category you chose for a payee, so the next payment to them is sorted for you. */
+    private suspend fun learn(t: Txn) {
+        val key = payeeKey(t.merchant)
+        val cat = t.categoryId ?: return
+        if (key.isEmpty() || t.type == TxnType.TRANSFER) return
+        db.rules().upsert(MerchantRule(key, cat))
+    }
+
+    /** The category you last used for this payee, if it still exists and fits income or spending. */
+    suspend fun learnedCategory(merchant: String, isIncome: Boolean): Long? {
+        val key = payeeKey(merchant)
+        if (key.isEmpty()) return null
+        val rule = db.rules().get(key) ?: return null
+        val cat = db.categories().allOnce().firstOrNull { it.id == rule.categoryId } ?: return null
+        return if (cat.isIncome == isIncome) cat.id else null
     }
 
     suspend fun confirm(t: Txn) = saveTxn(t.copy(status = TxnStatus.CONFIRMED))
@@ -35,10 +60,15 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
     /** Warns once when a category passes 80% and again at 100% of its monthly budget. */
     private suspend fun checkBudget(t: Txn, before: Txn?) {
         val catId = t.categoryId ?: return
-        val cat = db.categories().allOnce().firstOrNull { it.id == catId } ?: return
-        if (cat.budget <= 0) return
+        val cats = db.categories().allOnce()
+        val cat0 = cats.firstOrNull { it.id == catId } ?: return
+        if (cat0.budget <= 0) return
         val p = Periods.period(0, prefs.now.startOfMonthDay)
         if (t.timestamp !in p.start until p.end) return
+        val prev = Periods.period(-1, prefs.now.startOfMonthDay)
+        val carried = Budgets.carry(cats, db.txns().confirmedBetweenOnce(prev.start, prev.end), prefs.now.rollover)[catId] ?: 0.0
+        val cat = cat0.copy(budget = (cat0.budget + carried).coerceAtLeast(0.0))
+        if (cat.budget <= 0) return
         val spent = db.txns().confirmedBetweenOnce(p.start, p.end)
             .filter { it.type == TxnType.EXPENSE && it.categoryId == catId }
             .sumOf { it.amount }
@@ -71,7 +101,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
 
         val cats = db.categories().allOnce()
         val catName = CategoryGuess.guess(merchant + " " + rawText, isIncome)
-        val catId = cats.firstOrNull { it.name.equals(catName, true) && it.isIncome == isIncome }?.id
+        val catId = learnedCategory(merchant, isIncome) ?: cats.firstOrNull { it.name.equals(catName, true) && it.isIncome == isIncome }?.id
             ?: cats.firstOrNull { it.isIncome == isIncome && (it.name == "Other" || it.name == "Other income") }?.id
         val auto = prefs.now.autoAccept
         val t = Txn(

@@ -87,6 +87,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.navigation.NavHostController
+import com.hashir.hisaab.data.Budgets
+import com.hashir.hisaab.data.Calc
 import com.hashir.hisaab.data.Category
 import com.hashir.hisaab.data.Money
 import com.hashir.hisaab.data.Periods
@@ -116,13 +118,23 @@ fun HomeScreen(nav: NavHostController) {
     val txns by remember(period) { repo.db.txns().confirmedBetween(period.start, period.end) }.collectAsState(initial = emptyList())
     val cats by remember { repo.db.categories().all() }.collectAsState(initial = emptyList())
     val pending by remember { repo.db.txns().pending() }.collectAsState(initial = emptyList())
+    val prevPeriod = remember(offset, prefs.startOfMonthDay) { Periods.period(offset - 1, prefs.startOfMonthDay) }
+    val prevTxns by remember(prevPeriod) { repo.db.txns().confirmedBetween(prevPeriod.start, prevPeriod.end) }.collectAsState(initial = emptyList())
+    val net by remember { repo.db.txns().netByAccount() }.collectAsState(initial = emptyList())
+    val tIn by remember { repo.db.txns().transfersIn() }.collectAsState(initial = emptyList())
+    val bills by remember { repo.db.recurring().all() }.collectAsState(initial = emptyList())
     val cur = prefs.currency
 
     val expenses = txns.filter { it.type == TxnType.EXPENSE }
     val spent = expenses.sumOf { it.amount }
     val income = txns.filter { it.type == TxnType.INCOME }.sumOf { it.amount }
-    val expenseCats = cats.filter { !it.isIncome }
+    val carry = Budgets.carry(cats, prevTxns, prefs.rollover)
+    val cats2 = cats.map { c -> c.copy(budget = (c.budget + (carry[c.id] ?: 0.0)).coerceAtLeast(0.0)) }
+    val expenseCats = cats2.filter { !it.isIncome }
     val totalBudget = expenseCats.sumOf { it.budget }
+    val balances = Budgets.balances(prefs.accounts, prefs.openingBalances, net, tIn)
+    val soon = bills.filter { it.active }.map { it to Budgets.nextDue(it) }
+        .filter { it.second - System.currentTimeMillis() < 7L * 86_400_000L }.sortedBy { it.second }
     val byCat = expenses.groupBy { it.categoryId }.mapValues { e -> e.value.sumOf { it.amount } }
     val catMap = cats.associateBy { it.id }
 
@@ -156,6 +168,7 @@ fun HomeScreen(nav: NavHostController) {
                 }
             }
             item { SummaryCard(spent, income, totalBudget, cur, period.start, period.end, offset == 0) }
+            item { ShortcutTiles(nav) }
             if (pending.isNotEmpty()) item {
                 Card(
                     onClick = { nav.navigate("inbox") },
@@ -173,6 +186,45 @@ fun HomeScreen(nav: NavHostController) {
                     }
                 }
             }
+            if (offset == 0 && soon.isNotEmpty()) item {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), onClick = { nav.navigate("recurring") }) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Bills in the next 7 days", style = MaterialTheme.typography.labelLarge)
+                        Spacer(Modifier.height(6.dp))
+                        soon.take(4).forEach { (r, due) ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                Text(r.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${Fmt.day(due)} · ${Money.fmt(r.amount, cur)}", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        Text("Total ${Money.fmt(soon.sumOf { it.first.amount }, cur)}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+            if (balances.isNotEmpty()) {
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle("Balances", Modifier.weight(1f))
+                        TextButton(onClick = { nav.navigate("accounts") }, modifier = Modifier.padding(end = 8.dp)) {
+                            Text(if (prefs.openingBalances.isEmpty()) "Set balances" else "Edit")
+                        }
+                    }
+                }
+                item {
+                    LazyRow(
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(balances) { (acc, v) ->
+                            Card(onClick = { nav.navigate("money?cat=-1") }) { Column(Modifier.padding(12.dp)) {
+                                Text(acc, style = MaterialTheme.typography.labelMedium)
+                                Text(Money.fmt(v, cur), fontWeight = FontWeight.SemiBold, color = if (v < 0) ExpenseRed else Color.Unspecified)
+                            } }
+                        }
+                    }
+                }
+            }
             if (expenses.isNotEmpty()) item { DailyChart(expenses, period.start, period.end, cur) }
 
             item { SectionTitle("Spending by category") }
@@ -182,7 +234,7 @@ fun HomeScreen(nav: NavHostController) {
                 EmptyState("🧾", "Nothing spent yet", "Tap Add to record an expense, or set budgets in Settings.")
             }
             items(shown, key = { it.id }) { c ->
-                CategoryBudgetRow(c, byCat[c.id] ?: 0.0, cur) { nav.navigate("money?cat=${c.id}") }
+                CategoryBudgetRow(c, byCat[c.id] ?: 0.0, cur, carry[c.id]) { nav.navigate("money?cat=${c.id}") }
             }
             val uncategorized = byCat[null] ?: 0.0
             if (uncategorized > 0) item {
@@ -219,6 +271,29 @@ fun HomeScreen(nav: NavHostController) {
             }
             items(recent, key = { it.id }) { t -> TxnRow(t, catMap, cur) { ui.openTxn(t, false) } }
             item { Spacer(Modifier.height(96.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutTiles(nav: NavHostController) {
+    val tiles = listOf(
+        Triple("📊", "Dashboard", "dashboard"),
+        Triple("📈", "Reports", "reports"),
+        Triple("🎯", "Goals", "goals"),
+        Triple("🤝", "Lent & owed", "debts"),
+        Triple("🧾", "Bills", "recurring"),
+    )
+    LazyRow(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(tiles) { (emoji, label, route) ->
+            androidx.compose.material3.AssistChip(
+                onClick = { nav.navigate(route) },
+                label = { Text(label) },
+                leadingIcon = { Text(emoji) },
+            )
         }
     }
 }
@@ -318,7 +393,7 @@ private fun DailyChart(expenses: List<Txn>, start: Long, end: Long, cur: String)
 }
 
 @Composable
-private fun CategoryBudgetRow(c: Category, spent: Double, cur: String, onClick: () -> Unit) {
+private fun CategoryBudgetRow(c: Category, spent: Double, cur: String, carried: Double? = null, onClick: () -> Unit) {
     val color = Color(c.color)
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -328,6 +403,14 @@ private fun CategoryBudgetRow(c: Category, spent: Double, cur: String, onClick: 
             Text(
                 if (c.budget > 0) "${Money.fmt(spent, cur)} / ${Money.fmt(c.budget, cur)}" else Money.fmt(spent, cur),
                 style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (carried != null && carried != 0.0) {
+            Text(
+                if (carried > 0) "Includes ${Money.fmt(carried, cur)} left over from last month"
+                else "${Money.fmt(-carried, cur)} less, after last month's overspend",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 48.dp, top = 2.dp),
             )
         }
         if (c.budget > 0) {
@@ -359,17 +442,21 @@ fun EmojiDot(emoji: String, color: Color, size: Int = 36) {
 fun TxnRow(t: Txn, cats: Map<Long, Category>, cur: String, showDate: Boolean = false, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val c = t.categoryId?.let { cats[it] }
-    val title = t.merchant.ifBlank { t.note.ifBlank { c?.name ?: "Transaction" } }
+    val transfer = t.type == TxnType.TRANSFER
+    val title = if (transfer) "${t.account} → ${t.toAccount}"
+        else t.merchant.ifBlank { t.note.ifBlank { c?.name ?: "Transaction" } }
     val sub = buildList {
+        if (transfer) { add("Transfer"); if (t.note.isNotBlank()) add(t.note) }
         if (c != null && title != c.name) add(c.name)
-        add(t.account)
+        if (!transfer) add(t.account)
         add(if (showDate) Fmt.dayTime(ctx, t.timestamp) else Fmt.time(ctx, t.timestamp))
     }.joinToString(" · ")
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EmojiDot(c?.emoji ?: if (t.type == TxnType.INCOME) "📥" else "📦", c?.let { Color(it.color) } ?: Color.Gray)
+        EmojiDot(c?.emoji ?: when (t.type) { TxnType.INCOME -> "📥"; TxnType.TRANSFER -> "🔁"; else -> "📦" },
+            c?.let { Color(it.color) } ?: Color.Gray)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -378,7 +465,7 @@ fun TxnRow(t: Txn, cats: Map<Long, Category>, cur: String, showDate: Boolean = f
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                (if (t.type == TxnType.INCOME) "+" else "−") + Money.fmt(t.amount, cur),
+                (when (t.type) { TxnType.INCOME -> "+"; TxnType.TRANSFER -> ""; else -> "−" }) + Money.fmt(t.amount, cur),
                 color = if (t.type == TxnType.INCOME) IncomeGreen else MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -407,7 +494,7 @@ fun TransactionsScreen(nav: NavHostController, catFilter: Long) {
     val q = query.trim().lowercase()
     val list = all.filter { t ->
         (type == "ALL" || t.type == type) &&
-            (account == null || t.account == account) &&
+            (account == null || t.account == account || t.toAccount == account) &&
             (cat < 0 || t.categoryId == cat) &&
             (q.isEmpty() || t.merchant.lowercase().contains(q) || t.note.lowercase().contains(q) ||
                 (t.categoryId?.let { catMap[it]?.name?.lowercase()?.contains(q) } == true) ||
@@ -455,6 +542,7 @@ fun TransactionsScreen(nav: NavHostController, catFilter: Long) {
                     item { FilterChip(type == "ALL", { type = "ALL" }, { Text("All") }) }
                     item { FilterChip(type == TxnType.EXPENSE, { type = TxnType.EXPENSE }, { Text("Spent") }) }
                     item { FilterChip(type == TxnType.INCOME, { type = TxnType.INCOME }, { Text("Received") }) }
+                    item { FilterChip(type == TxnType.TRANSFER, { type = TxnType.TRANSFER }, { Text("Transfers") }) }
                     items(prefs.accounts) { a ->
                         FilterChip(account == a, { account = if (account == a) null else a }, { Text(a) })
                     }
@@ -475,7 +563,7 @@ fun TransactionsScreen(nav: NavHostController, catFilter: Long) {
             }
             groups.forEach { (day, txs) ->
                 item(key = "h$day") {
-                    val net = txs.filter { it.status == TxnStatus.CONFIRMED }
+                    val net = txs.filter { it.status == TxnStatus.CONFIRMED && it.type != TxnType.TRANSFER }
                         .sumOf { if (it.type == TxnType.INCOME) it.amount else -it.amount }
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
                         Text(day, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -497,11 +585,11 @@ private suspend fun exportCsv(ctx: Context, list: List<Txn>, cats: Map<Long, Cat
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
         fun esc(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
         f.bufferedWriter().use { w ->
-            w.write("Date,Type,Amount,Category,Account,Name,Note,Status\n")
+            w.write("Date,Type,Amount,Category,Account,To account,Name,Note,Status\n")
             list.forEach { t ->
                 w.write(listOf(
                     fmt.format(Date(t.timestamp)), t.type, t.amount.toString(),
-                    esc(t.categoryId?.let { cats[it]?.name } ?: ""), esc(t.account), esc(t.merchant), esc(t.note), t.status,
+                    esc(t.categoryId?.let { cats[it]?.name } ?: ""), esc(t.account), esc(t.toAccount), esc(t.merchant), esc(t.note), t.status,
                 ).joinToString(",") + "\n")
             }
         }
@@ -579,10 +667,16 @@ fun TxnEditor(initial: Txn, isNew: Boolean, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val prefs by repo.prefs.state.collectAsState()
     val cats by remember { repo.db.categories().all() }.collectAsState(initial = emptyList())
+    val templates by remember { repo.db.txns().templates() }.collectAsState(initial = emptyList())
     var type by remember { mutableStateOf(initial.type) }
     var amount by remember { mutableStateOf(if (initial.amount > 0) formatPlain(initial.amount) else "") }
     var catId by remember { mutableStateOf(initial.categoryId) }
+    // Once you pick a category yourself, the app stops filling it in from the payee.
+    var catTouched by remember { mutableStateOf(initial.categoryId != null) }
     var account by remember { mutableStateOf(initial.account) }
+    var toAccount by remember {
+        mutableStateOf(initial.toAccount.ifBlank { prefs.accounts.firstOrNull { it != initial.account } ?: "" })
+    }
     var merchant by remember { mutableStateOf(initial.merchant) }
     var note by remember { mutableStateOf(initial.note) }
     var time by remember { mutableLongStateOf(initial.timestamp) }
@@ -590,24 +684,46 @@ fun TxnEditor(initial: Txn, isNew: Boolean, onClose: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (isNew) runCatching { focus.requestFocus() } }
+    val isTransfer = type == TxnType.TRANSFER
+    val isIncome = type == TxnType.INCOME
+
+    // Fill in the category you used last time for this payee.
+    LaunchedEffect(merchant, type) {
+        if (catTouched || isTransfer || merchant.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(300)
+        repo.learnedCategory(merchant, isIncome)?.let { catId = it }
+    }
 
     fun save() {
-        val v = Money.parse(amount)
+        val v = Calc.eval(amount)
         if (v == null || v <= 0) { error = "Enter an amount"; return }
+        if (isTransfer && (toAccount.isBlank() || toAccount == account)) { error = "Pick a different account to move the money to"; return }
         scope.launch {
             repo.saveTxn(initial.copy(
-                amount = v, type = type, categoryId = catId, account = account,
-                merchant = merchant.trim(), note = note.trim(), timestamp = time, status = TxnStatus.CONFIRMED,
+                amount = v, type = type, categoryId = if (isTransfer) null else catId, account = account,
+                toAccount = if (isTransfer) toAccount else "",
+                merchant = if (isTransfer) "" else merchant.trim(), note = note.trim(), timestamp = time,
+                status = TxnStatus.CONFIRMED,
             ))
             onClose()
         }
+    }
+
+    fun setType(t: String) {
+        if (type != t) { type = t; catId = null; catTouched = false; error = null }
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().imePadding()) {
                 TopAppBar(
-                    title = { Text(if (isNew) "New ${if (type == TxnType.INCOME) "income" else "expense"}" else "Edit") },
+                    title = {
+                        Text(if (isNew) when (type) {
+                            TxnType.INCOME -> "New income"
+                            TxnType.TRANSFER -> "Move money"
+                            else -> "New expense"
+                        } else "Edit")
+                    },
                     navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close") } },
                     actions = {
                         if (!isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
@@ -619,48 +735,104 @@ fun TxnEditor(initial: Txn, isNew: Boolean, onClose: () -> Unit) {
                 )
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(type == TxnType.EXPENSE, {
-                            if (type != TxnType.EXPENSE) { type = TxnType.EXPENSE; catId = null }
-                        }, { Text("Expense") })
-                        FilterChip(type == TxnType.INCOME, {
-                            if (type != TxnType.INCOME) { type = TxnType.INCOME; catId = null }
-                        }, { Text("Income") })
+                        FilterChip(type == TxnType.EXPENSE, { setType(TxnType.EXPENSE) }, { Text("Expense") })
+                        FilterChip(isIncome, { setType(TxnType.INCOME) }, { Text("Income") })
+                        FilterChip(isTransfer, { setType(TxnType.TRANSFER) }, { Text("Transfer") })
                     }
+
+                    // One-tap shortcuts for payments you make often.
+                    val quick = templates.filter { it.type == type }.take(6)
+                    if (isNew && amount.isEmpty() && quick.isNotEmpty() && !isTransfer) {
+                        Text("Again?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            quick.forEach { q ->
+                                androidx.compose.material3.AssistChip(
+                                    onClick = {
+                                        merchant = q.merchant; amount = formatPlain(q.amount); account = q.account
+                                        if (q.categoryId != null) { catId = q.categoryId; catTouched = true }
+                                        error = null
+                                    },
+                                    label = { Text("${q.merchant} · ${Money.fmt(q.amount, prefs.currency)}", maxLines = 1) },
+                                )
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(8.dp))
+                    val calcResult = if (Calc.hasOperator(amount)) Calc.eval(amount) else null
                     OutlinedTextField(
                         value = amount,
-                        onValueChange = { s -> amount = s.filter { it.isDigit() || it == '.' || it == ',' }; error = null },
+                        onValueChange = { s -> amount = s.filter { it.isDigit() || it in ".,+-−*x×/÷" }; error = null },
                         prefix = { Text(prefs.currency + " ") },
                         textStyle = MaterialTheme.typography.headlineMedium,
                         isError = error != null,
-                        supportingText = { val e = error; if (e != null) Text(e) },
+                        supportingText = {
+                            val e = error
+                            when {
+                                e != null -> Text(e)
+                                calcResult != null -> Text("= " + Money.fmt(calcResult, prefs.currency))
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         label = { Text("Amount") },
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
+                    // Calculator keys, since most number keyboards have no + or ×.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("+", "−", "×", "÷").forEach { op ->
+                            OutlinedButton(
+                                onClick = { if (amount.isNotEmpty() && amount.last().isDigit()) amount += op },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                            ) { Text(op, fontSize = 18.sp) }
+                        }
+                        OutlinedButton(
+                            onClick = { calcResult?.let { amount = formatPlain(it) } },
+                            enabled = calcResult != null,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        ) { Text("=", fontSize = 18.sp) }
+                    }
 
-                    Text("Category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        cats.filter { it.isIncome == (type == TxnType.INCOME) }.forEach { c ->
-                            FilterChip(catId == c.id, { catId = if (catId == c.id) null else c.id }, { Text("${c.emoji} ${c.name}") })
+                    if (!isTransfer) {
+                        Text("Category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            cats.filter { it.isIncome == isIncome }.forEach { c ->
+                                FilterChip(catId == c.id, {
+                                    catId = if (catId == c.id) null else c.id; catTouched = true
+                                }, { Text("${c.emoji} ${c.name}") })
+                            }
                         }
                     }
 
-                    Text("Account", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                    val accounts = prefs.accounts + listOfNotNull(account.takeIf { it !in prefs.accounts })
+                    Text(if (isTransfer) "From" else "Account", style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (prefs.accounts + listOfNotNull(account.takeIf { it !in prefs.accounts })).forEach { a ->
-                            FilterChip(account == a, { account = a }, { Text(a) })
+                        accounts.forEach { a -> FilterChip(account == a, { account = a; error = null }, { Text(a) }) }
+                    }
+                    if (isTransfer) {
+                        Text("To", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            (prefs.accounts + listOfNotNull(toAccount.takeIf { it.isNotBlank() && it !in prefs.accounts })).forEach { a ->
+                                FilterChip(toAccount == a, { toAccount = a; error = null }, { Text(a) }, enabled = a != account)
+                            }
                         }
+                        Text("A transfer moves money between your own accounts. It doesn't count as spending or income.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp))
                     }
 
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = merchant, onValueChange = { merchant = it },
-                        label = { Text(if (type == TxnType.INCOME) "From (optional)" else "Paid to (optional)") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
+                    if (!isTransfer) {
+                        OutlinedTextField(
+                            value = merchant, onValueChange = { merchant = it },
+                            label = { Text(if (isIncome) "From (optional)" else "Paid to (optional)") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     OutlinedTextField(
                         value = note, onValueChange = { note = it },
                         label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth(),

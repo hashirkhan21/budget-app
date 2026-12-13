@@ -22,6 +22,7 @@ object Notifier {
     const val CH_BUDGET = "budget"
     const val CH_DETECTED = "detected"
     const val CH_BILLS = "bills"
+    const val CH_RECAP = "recap"
 
     const val EXTRA_OPEN = "open"
 
@@ -41,6 +42,9 @@ object Notifier {
                 },
                 NotificationChannel(CH_BILLS, "Bills due", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "Recurring bills coming up"
+                },
+                NotificationChannel(CH_RECAP, "Monthly summary", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "A short summary when a budget month ends"
                 },
             )
         )
@@ -102,6 +106,16 @@ object Notifier {
             .setContentText(text)
             .setAutoCancel(true)
             .setContentIntent(openApp(ctx, "home", 4)))
+    }
+
+    fun recap(ctx: Context, title: String, text: String) {
+        post(ctx, 600_000, NotificationCompat.Builder(ctx, CH_RECAP)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(openApp(ctx, "reports", 6)))
     }
 
     /** One grouped notification for everything waiting in the inbox. */

@@ -38,10 +38,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir out && cp Hisaab.apk out/ && cd out
+          mkdir out && cp Hisaab.apk out/
+          if [ -d app/schemas ]; then cp -r app/schemas out/schemas; fi
+          cd out
           git init -q -b apk
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add Hisaab.apk
+          git add -A
           git commit -qm "APK build ${{ github.run_number }}"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" apk

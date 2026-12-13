@@ -4,10 +4,15 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Txn::class, Category::class, Recurring::class, TaskItem::class, Reminder::class, DetectionEntry::class],
-    version = 1,
+    entities = [
+        Txn::class, Category::class, Recurring::class, TaskItem::class, Reminder::class, DetectionEntry::class,
+        MerchantRule::class, Goal::class, Debt::class, CategoryGroup::class,
+    ],
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
@@ -17,13 +22,33 @@ abstract class AppDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun reminders(): ReminderDao
     abstract fun detection(): DetectionDao
+    abstract fun rules(): MerchantRuleDao
+    abstract fun goals(): GoalDao
+    abstract fun debts(): DebtDao
+    abstract fun groups(): CategoryGroupDao
 
     companion object {
         @Volatile private var instance: AppDb? = null
         fun get(context: Context): AppDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDb::class.java, "hisaab.db")
+                .addMigrations(MIGRATION_1_2)
                 .build().also { instance = it }
         }
+    }
+}
+
+/**
+ * Version 2 adds transfers, learned payee categories, savings goals, lent/borrowed money and main
+ * categories. It only adds columns and tables, so everything already in the app is kept.
+ */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `toAccount` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `categories` ADD COLUMN `groupId` INTEGER")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `category_groups` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT NOT NULL, `color` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `merchant_rules` (`merchant` TEXT NOT NULL, `categoryId` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`merchant`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `goals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT NOT NULL, `target` REAL NOT NULL, `saved` REAL NOT NULL, `targetDate` INTEGER, `createdAt` INTEGER NOT NULL, `done` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `debts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `person` TEXT NOT NULL, `original` REAL NOT NULL, `remaining` REAL NOT NULL, `theyOweMe` INTEGER NOT NULL, `note` TEXT NOT NULL, `dueAt` INTEGER, `createdAt` INTEGER NOT NULL, `settled` INTEGER NOT NULL)")
     }
 }
 

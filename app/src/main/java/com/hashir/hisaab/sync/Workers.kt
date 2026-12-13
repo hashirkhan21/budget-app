@@ -88,7 +88,41 @@ class DailyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         RecurringRunner.run(applicationContext)
         val repo = (applicationContext as HisaabApp).repo
         repo.db.detection().trim(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
+        MonthlyRecap.maybeSend(applicationContext)
+        com.hashir.hisaab.widget.HisaabWidget.refresh(applicationContext)
         return Result.success()
+    }
+}
+
+/** Once per budget month, a short note on how last month went. */
+object MonthlyRecap {
+    suspend fun maybeSend(ctx: Context) {
+        val repo = (ctx.applicationContext as HisaabApp).repo
+        val p = repo.prefs.now
+        val cur = Periods.period(0, p.startOfMonthDay)
+        if (p.lastRecap >= cur.start) return
+        repo.prefs.edit { putLong("lastRecap", cur.start) }
+        // Only in the first few days of a month, and never on the first run after installing.
+        if (p.lastRecap == 0L || System.currentTimeMillis() - cur.start > 4L * 86_400_000L) return
+        val prev = Periods.period(-1, p.startOfMonthDay)
+        val txns = repo.db.txns().confirmedBetweenOnce(prev.start, prev.end)
+        if (txns.isEmpty()) return
+        val cats = repo.db.categories().allOnce()
+        val spent = txns.filter { it.type == com.hashir.hisaab.data.TxnType.EXPENSE }.sumOf { it.amount }
+        val income = txns.filter { it.type == com.hashir.hisaab.data.TxnType.INCOME }.sumOf { it.amount }
+        val top = txns.filter { it.type == com.hashir.hisaab.data.TxnType.EXPENSE }
+            .groupBy { it.categoryId }.mapValues { e -> e.value.sumOf { it.amount } }
+            .maxByOrNull { it.value }
+        val topCat = top?.key?.let { id -> cats.firstOrNull { it.id == id } }
+        val budget = cats.filter { !it.isIncome }.sumOf { it.budget }
+        val text = buildString {
+            append("You spent ${Money.fmt(spent, p.currency)}")
+            if (income > 0) append(" and received ${Money.fmt(income, p.currency)}, so you saved ${Money.fmt(income - spent, p.currency)}")
+            append(".")
+            if (budget > 0) append(if (spent <= budget) " That's within your ${Money.fmt(budget, p.currency)} budget." else " That's ${Money.fmt(spent - budget, p.currency)} over budget.")
+            if (topCat != null && top != null) append(" Most went on ${topCat.emoji} ${topCat.name} (${Money.fmt(top.value, p.currency)}).")
+        }
+        Notifier.recap(ctx, "${prev.label} summary", text)
     }
 }
 

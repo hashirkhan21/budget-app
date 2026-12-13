@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -36,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -51,6 +51,11 @@ import com.hashir.hisaab.sync.RecurringRunner
 import com.hashir.hisaab.ui.AccountsScreen
 import com.hashir.hisaab.ui.BatteryHelpScreen
 import com.hashir.hisaab.ui.CategoriesScreen
+import com.hashir.hisaab.ui.DashboardScreen
+import com.hashir.hisaab.ui.DebtsScreen
+import com.hashir.hisaab.ui.GoalsScreen
+import com.hashir.hisaab.ui.LockScreen
+import com.hashir.hisaab.ui.ReportsScreen
 import com.hashir.hisaab.ui.DetectionScreen
 import com.hashir.hisaab.ui.Editors
 import com.hashir.hisaab.ui.HisaabTheme
@@ -66,14 +71,42 @@ import com.hashir.hisaab.ui.TransactionsScreen
 import com.hashir.hisaab.ui.UiState
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val incoming = mutableStateOf<Intent?>(null)
+    private val locked = mutableStateOf(false)
+    private var backgroundSince = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) incoming.value = intent
-        setContent { HisaabTheme { AppRoot(incoming) } }
+        locked.value = savedInstanceState?.getBoolean("locked") ?: repo.prefs.now.appLock
+        setContent {
+            HisaabTheme {
+                if (locked.value) LockScreen { unlock() } else AppRoot(incoming)
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("locked", locked.value)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        backgroundSince = System.currentTimeMillis()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (backgroundSince > 0 && repo.prefs.now.appLock &&
+            System.currentTimeMillis() - backgroundSince > AppLock.GRACE_MS) locked.value = true
+    }
+
+    fun unlock() {
+        if (!AppLock.canUse(this)) { locked.value = false; return }
+        AppLock.prompt(this) { locked.value = false }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -146,6 +179,7 @@ private fun AppRoot(incoming: MutableState<Intent?>) {
             "reminders" -> nav.goTab("reminders")
             "inbox" -> nav.navigate("inbox") { launchSingleTop = true }
             "home" -> nav.goTab("home")
+            "reports" -> nav.navigate("reports") { launchSingleTop = true }
         }
     }
 
@@ -188,6 +222,10 @@ private fun AppRoot(incoming: MutableState<Intent?>) {
                 composable("sheet") { SheetSetupScreen(nav) }
                 composable("detection") { DetectionScreen(nav) }
                 composable("battery") { BatteryHelpScreen(nav) }
+                composable("dashboard") { DashboardScreen(nav) }
+                composable("reports") { ReportsScreen(nav) }
+                composable("goals") { GoalsScreen(nav) }
+                composable("debts") { DebtsScreen(nav) }
             }
         }
         Editors(ui)

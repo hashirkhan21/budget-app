@@ -1,5 +1,6 @@
 package com.hashir.hisaab.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -8,6 +9,8 @@ import java.util.UUID
 object TxnType {
     const val EXPENSE = "EXPENSE"
     const val INCOME = "INCOME"
+    /** Money moved between two of your own accounts. Not spending and not income. */
+    const val TRANSFER = "TRANSFER"
 }
 
 object TxnStatus {
@@ -44,6 +47,8 @@ data class Txn(
     /** Soft delete, so the deletion can reach the Sheet before the row is removed. */
     val deleted: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis(),
+    /** For a transfer, the account the money went to. Empty otherwise. */
+    @ColumnInfo(defaultValue = "") val toAccount: String = "",
 )
 
 @Entity(tableName = "categories")
@@ -55,6 +60,18 @@ data class Category(
     /** Monthly budget for this category. 0 means no budget set. */
     val budget: Double = 0.0,
     val isIncome: Boolean = false,
+    val sortOrder: Int = 0,
+    /** The main category this one sits under, such as Office for "Office travel". Null when it has none. */
+    val groupId: Long? = null,
+)
+
+/** A main category that groups other categories, such as Office over office travel and office food. */
+@Entity(tableName = "category_groups")
+data class CategoryGroup(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val emoji: String = "🗂️",
+    val color: Long = 0xFF7986CB,
     val sortOrder: Int = 0,
 )
 
@@ -131,4 +148,54 @@ data class DetectionEntry(
     val parsedAmount: Double? = null,
     val parsedType: String? = null,
     val txnId: String? = null,
+)
+
+/** The category you last picked for a payee, so the next payment to them is filled in for you. */
+@Entity(tableName = "merchant_rules")
+data class MerchantRule(
+    /** Payee name, lowercased and trimmed. */
+    @PrimaryKey val merchant: String,
+    val categoryId: Long,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "goals")
+data class Goal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val emoji: String = "🎯",
+    val target: Double,
+    val saved: Double = 0.0,
+    val targetDate: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val done: Boolean = false,
+)
+
+/** Money you lent to someone or borrowed from them (udhaar). */
+@Entity(tableName = "debts")
+data class Debt(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val person: String,
+    val original: Double,
+    val remaining: Double,
+    /** True when they owe you, false when you owe them. */
+    val theyOweMe: Boolean,
+    val note: String = "",
+    val dueAt: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val settled: Boolean = false,
+)
+
+/** A sum per account, used for balances. */
+data class NameTotal(val name: String, val total: Double)
+
+/** A payment you make often, offered as a one-tap shortcut when adding. */
+data class Template(
+    val merchant: String,
+    val categoryId: Long?,
+    val account: String,
+    val type: String,
+    val amount: Double,
+    val n: Int,
+    val last: Long,
 )

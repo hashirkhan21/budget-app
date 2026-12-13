@@ -27,7 +27,9 @@ const EMAIL_SOURCES = [
 
 const TX_SHEET = 'Transactions';
 const INBOX_SHEET = 'From email';
-const TX_HEADERS = ['id', 'Date', 'Type', 'Amount', 'Category', 'Account', 'Name', 'Note', 'Source', 'Updated'];
+const TX_HEADERS = ['id', 'Date', 'Type', 'Amount', 'Category', 'Account', 'Name', 'Note', 'Source', 'Updated', 'To account', 'Main category'];
+const TYPE_LABEL = { INCOME: 'Income', EXPENSE: 'Expense', TRANSFER: 'Transfer' };
+const TYPE_CODE = { Income: 'INCOME', Expense: 'EXPENSE', Transfer: 'TRANSFER' };
 const INBOX_HEADERS = ['id', 'Date', 'Type', 'Amount', 'Account', 'Name', 'Email text'];
 
 function doGet() {
@@ -76,6 +78,9 @@ function getSheet(name, headers) {
 
 function sync(list) {
   const sh = getSheet(TX_SHEET, TX_HEADERS);
+  // Sheets made by an older version of this script don't have the newer columns yet.
+  if (sh.getMaxColumns() < TX_HEADERS.length) sh.insertColumnsAfter(sh.getMaxColumns(), TX_HEADERS.length - sh.getMaxColumns());
+  sh.getRange(1, 1, 1, TX_HEADERS.length).setValues([TX_HEADERS]).setFontWeight('bold');
   const data = sh.getDataRange().getValues();
   const rowOf = {};
   for (let i = 1; i < data.length; i++) rowOf[data[i][0]] = i + 1;
@@ -90,8 +95,9 @@ function sync(list) {
       return;
     }
     const values = [
-      t.id, new Date(Number(t.timestamp)), t.type === 'INCOME' ? 'Income' : 'Expense', Number(t.amount),
+      t.id, new Date(Number(t.timestamp)), TYPE_LABEL[t.type] || 'Expense', Number(t.amount),
       t.category || '', t.account || '', t.merchant || '', t.note || '', t.source || '', new Date(Number(t.updatedAt)),
+      t.toAccount || '', t.group || '',
     ];
     if (row) sh.getRange(row, 1, 1, values.length).setValues([values]);
     else toAppend.push(values);
@@ -112,8 +118,9 @@ function restore() {
     const r = data[i];
     if (!r[0]) continue;
     list.push({
-      id: r[0], timestamp: new Date(r[1]).getTime(), type: r[2] === 'Income' ? 'INCOME' : 'EXPENSE',
+      id: r[0], timestamp: new Date(r[1]).getTime(), type: TYPE_CODE[r[2]] || 'EXPENSE',
       amount: Number(r[3]), category: r[4], account: r[5], merchant: r[6], note: r[7], source: r[8] || 'MANUAL',
+      toAccount: r[10] || '',
     });
   }
   return { ok: true, transactions: list };
@@ -243,10 +250,19 @@ function maskNumbers(s) {
 
 // ---------- Summary tab ----------
 
+/** Spending by main category (such as Office) this month. Added to older Summary tabs too. */
+function addGroupSummary(sh) {
+  if (sh.getRange('L1').getValue()) return;
+  sh.getRange('L1').setValue('This month by main category').setFontWeight('bold');
+  sh.getRange('L2').setFormula(
+    '=IFERROR(QUERY(Transactions!B2:L, "select L, sum(D) where C = \'Expense\' and L <> \'\' and B >= date \'"&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd")&"\' group by L order by sum(D) desc label L \'Main category\', sum(D) \'Spent\'", 0), "Link categories to a main category in the app")');
+}
+
 function ensureSummary() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (ss.getSheetByName('Summary')) return;
-  const sh = ss.insertSheet('Summary', 0);
+  let sh = ss.getSheetByName('Summary');
+  if (sh) { addGroupSummary(sh); return; }
+  sh = ss.insertSheet('Summary', 0);
   sh.getRange('A1').setValue('This month by category').setFontWeight('bold');
   sh.getRange('A2').setFormula(
     '=IFERROR(QUERY(Transactions!B2:E, "select E, sum(D) where C = \'Expense\' and B >= date \'"&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd")&"\' group by E order by sum(D) desc label E \'Category\', sum(D) \'Spent\'", 0), "No spending yet this month")');
@@ -256,6 +272,7 @@ function ensureSummary() {
   sh.getRange('H1').setValue('Income by month').setFontWeight('bold');
   sh.getRange('H2').setFormula(
     '=IFERROR(QUERY(Transactions!B2:D, "select year(B), month(B)+1, sum(D) where C = \'Income\' group by year(B), month(B)+1 order by year(B) desc, month(B)+1 desc label year(B) \'Year\', month(B)+1 \'Month\', sum(D) \'Received\'", 0), "")');
+  addGroupSummary(sh);
 }
 
 // ---------- One-time setup ----------

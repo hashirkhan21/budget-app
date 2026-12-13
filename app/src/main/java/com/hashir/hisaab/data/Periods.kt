@@ -59,3 +59,7 @@ object Periods {
         return c.timeInMillis
     }
 }
+
+/** "Dec" style label for a month start, used under charts. */
+fun Periods.shortLabel(millis: Long): String =
+    java.text.SimpleDateFormat("MMM", java.util.Locale.getDefault()).format(java.util.Date(millis))

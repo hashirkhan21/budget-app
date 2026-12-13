@@ -49,6 +49,83 @@ interface TxnDao {
 
     @Query("DELETE FROM transactions WHERE deleted = 1 AND dirty = 0")
     suspend fun purgeDeleted()
+
+    /** Money in minus money out per account, counting transfers out. Transfers in are in [transfersIn]. */
+    @Query("""SELECT account AS name, SUM(CASE WHEN type = 'INCOME' THEN amount ELSE -amount END) AS total
+        FROM transactions WHERE deleted = 0 AND status = 'CONFIRMED' GROUP BY account""")
+    fun netByAccount(): Flow<List<NameTotal>>
+
+    @Query("""SELECT toAccount AS name, SUM(amount) AS total FROM transactions
+        WHERE deleted = 0 AND status = 'CONFIRMED' AND type = 'TRANSFER' AND toAccount != '' GROUP BY toAccount""")
+    fun transfersIn(): Flow<List<NameTotal>>
+
+    @Query("""SELECT account AS name, SUM(CASE WHEN type = 'INCOME' THEN amount ELSE -amount END) AS total
+        FROM transactions WHERE deleted = 0 AND status = 'CONFIRMED' GROUP BY account""")
+    suspend fun netByAccountOnce(): List<NameTotal>
+
+    @Query("""SELECT toAccount AS name, SUM(amount) AS total FROM transactions
+        WHERE deleted = 0 AND status = 'CONFIRMED' AND type = 'TRANSFER' AND toAccount != '' GROUP BY toAccount""")
+    suspend fun transfersInOnce(): List<NameTotal>
+
+    /** Payees you've paid at least twice, most used first, with the amount you paid last time. */
+    @Query("""SELECT merchant, categoryId, account, type, amount, COUNT(*) AS n, MAX(timestamp) AS last
+        FROM transactions WHERE deleted = 0 AND status = 'CONFIRMED' AND merchant != '' AND type != 'TRANSFER'
+        GROUP BY lower(merchant), type HAVING COUNT(*) >= 2 ORDER BY n DESC, last DESC LIMIT 8""")
+    fun templates(): Flow<List<Template>>
+}
+
+@Dao
+interface MerchantRuleDao {
+    @Query("SELECT * FROM merchant_rules WHERE merchant = :merchant")
+    suspend fun get(merchant: String): MerchantRule?
+
+    @Upsert
+    suspend fun upsert(r: MerchantRule)
+
+    @Query("DELETE FROM merchant_rules WHERE categoryId = :categoryId")
+    suspend fun deleteForCategory(categoryId: Long)
+}
+
+@Dao
+interface CategoryGroupDao {
+    @Query("SELECT * FROM category_groups ORDER BY sortOrder, name")
+    fun all(): Flow<List<CategoryGroup>>
+
+    @Query("SELECT * FROM category_groups ORDER BY sortOrder, name")
+    suspend fun allOnce(): List<CategoryGroup>
+
+    @Upsert
+    suspend fun upsert(g: CategoryGroup): Long
+
+    @Delete
+    suspend fun delete(g: CategoryGroup)
+
+    @Query("UPDATE categories SET groupId = NULL WHERE groupId = :id")
+    suspend fun unlink(id: Long)
+}
+
+@Dao
+interface GoalDao {
+    @Query("SELECT * FROM goals ORDER BY done, createdAt")
+    fun all(): Flow<List<Goal>>
+
+    @Upsert
+    suspend fun upsert(g: Goal): Long
+
+    @Delete
+    suspend fun delete(g: Goal)
+}
+
+@Dao
+interface DebtDao {
+    @Query("SELECT * FROM debts ORDER BY settled, CASE WHEN dueAt IS NULL THEN 1 ELSE 0 END, dueAt, createdAt DESC")
+    fun all(): Flow<List<Debt>>
+
+    @Upsert
+    suspend fun upsert(d: Debt): Long
+
+    @Delete
+    suspend fun delete(d: Debt)
 }
 
 @Dao

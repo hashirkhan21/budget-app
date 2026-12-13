@@ -86,7 +86,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
 import com.hashir.hisaab.BuildConfigShim
+import com.hashir.hisaab.data.Budgets
 import com.hashir.hisaab.data.Category
+import com.hashir.hisaab.data.CategoryGroup
 import com.hashir.hisaab.data.Money
 import com.hashir.hisaab.data.Prefs
 import com.hashir.hisaab.data.Recurring
@@ -160,7 +162,7 @@ private fun TextPrompt(title: String, initial: String, numeric: Boolean = false,
         text = {
             OutlinedTextField(
                 v, { v = it }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+                keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text),
             )
         },
         confirmButton = { TextButton(onClick = { onSave(v.trim()); onDismiss() }) { Text("Save") } },
@@ -187,7 +189,16 @@ fun SettingsScreen(nav: NavHostController) {
             item { SectionTitle("Money") }
             item { NavRow("Categories and budgets", "Set a monthly limit for each category") { nav.navigate("categories") } }
             item { NavRow("Recurring bills", "Rent, internet, subscriptions") { nav.navigate("recurring") } }
-            item { NavRow("Accounts", prefs.accounts.joinToString(", ")) { nav.navigate("accounts") } }
+            item { NavRow("Accounts and balances", prefs.accounts.joinToString(", ")) { nav.navigate("accounts") } }
+            item { NavRow("Savings goals", "Put money aside for something") { nav.navigate("goals") } }
+            item { NavRow("Lent and borrowed", "Keep track of who owes whom") { nav.navigate("debts") } }
+            item {
+                SwitchRow(
+                    "Carry over unspent budget",
+                    "What's left in a category is added to next month's budget. Going over takes it off.",
+                    prefs.rollover,
+                ) { on -> repo.prefs.edit { putBoolean("rollover", on) } }
+            }
             item { NavRow("Currency", prefs.currency) { editCurrency = true } }
             item {
                 NavRow("Budget month starts on", if (prefs.startOfMonthDay == 1) "The 1st" else "Day ${prefs.startOfMonthDay}") {
@@ -231,6 +242,17 @@ fun SettingsScreen(nav: NavHostController) {
             }
             item { NavRow("Detection log and message tester", "See what was read and fix what's missed") { nav.navigate("detection") } }
 
+            item { SectionTitle("Privacy") }
+            item {
+                val canLock = remember { com.hashir.hisaab.AppLock.canUse(ctx) }
+                SwitchRow(
+                    "Lock the app",
+                    if (canLock) "Ask for your fingerprint, face or screen lock when you open Hisaab"
+                    else "Set a screen lock on your phone first to use this",
+                    prefs.appLock,
+                ) { on -> if (!on || canLock) repo.prefs.edit { putBoolean("appLock", on) } }
+            }
+
             item { SectionTitle("Reminders") }
             item { NavRow("Keep reminders on time on Xiaomi", "Autostart, battery saver and notification steps") { nav.navigate("battery") } }
 
@@ -261,7 +283,9 @@ fun CategoriesScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val prefs by repo.prefs.state.collectAsState()
     val cats by remember { repo.db.categories().all() }.collectAsState(initial = emptyList())
+    val groups by remember { repo.db.groups().all() }.collectAsState(initial = emptyList())
     var editing by remember { mutableStateOf<Category?>(null) }
+    var editingGroup by remember { mutableStateOf<CategoryGroup?>(null) }
     Scaffold(
         topBar = { BackBar("Categories and budgets", { nav.popBackStack() }) },
         floatingActionButton = {
@@ -279,22 +303,77 @@ fun CategoriesScreen(nav: NavHostController) {
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("Main categories", Modifier.weight(1f))
+                    TextButton(onClick = {
+                        editingGroup = CategoryGroup(name = "", color = palette[groups.size % palette.size], sortOrder = groups.size)
+                    }, modifier = Modifier.padding(end = 8.dp)) { Text("New main category") }
+                }
+            }
+            if (groups.isEmpty()) item {
+                Text(
+                    "A main category holds other categories, like Office with office travel and office food under it. " +
+                        "The dashboard then shows totals for each main category.",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            groups.forEach { g ->
+                item(key = "g${g.id}") {
+                    val subs = cats.filter { it.groupId == g.id }
+                    val budget = subs.sumOf { it.budget }
+                    ListItem(
+                        leadingContent = { EmojiDot(g.emoji, Color(g.color)) },
+                        headlineContent = { Text(g.name, fontWeight = FontWeight.SemiBold) },
+                        supportingContent = {
+                            Text(buildString {
+                                append(if (subs.isEmpty()) "No categories linked yet" else "${subs.size} categor${if (subs.size == 1) "y" else "ies"}")
+                                if (budget > 0) append(" · budget ${Money.fmt(budget, prefs.currency)}")
+                            })
+                        },
+                        modifier = Modifier.clickable { editingGroup = g },
+                    )
+                }
+                items(cats.filter { it.groupId == g.id }, key = { "c${it.id}" }) { c ->
+                    Box(Modifier.padding(start = 32.dp)) { CatRow(c, prefs.currency) { editing = c } }
+                }
+            }
             item { SectionTitle("Spending") }
-            items(cats.filter { !it.isIncome }, key = { it.id }) { c -> CatRow(c, prefs.currency) { editing = c } }
+            items(cats.filter { !it.isIncome && (it.groupId == null || groups.none { g -> g.id == it.groupId }) }, key = { it.id }) { c ->
+                CatRow(c, prefs.currency) { editing = c }
+            }
             item { SectionTitle("Income") }
-            items(cats.filter { it.isIncome }, key = { it.id }) { c -> CatRow(c, prefs.currency) { editing = c } }
+            items(cats.filter { it.isIncome && (it.groupId == null || groups.none { g -> g.id == it.groupId }) }, key = { it.id }) { c ->
+                CatRow(c, prefs.currency) { editing = c }
+            }
             item { Spacer(Modifier.height(96.dp)) }
         }
     }
     editing?.let { c ->
-        CategoryDialog(c, onDismiss = { editing = null },
+        CategoryDialog(c, groups, onDismiss = { editing = null },
             onSave = { scope.launch { repo.db.categories().upsert(it) } },
             onDelete = {
                 scope.launch {
                     repo.db.categories().clearFromTxns(c.id, System.currentTimeMillis())
+                    repo.db.rules().deleteForCategory(c.id)
                     repo.db.categories().delete(c)
                 }
             })
+    }
+    editingGroup?.let { g ->
+        GroupDialog(g, cats, onDismiss = { editingGroup = null },
+            onSave = { saved, linked ->
+                scope.launch {
+                    val id = if (saved.id == 0L) repo.db.groups().upsert(saved) else { repo.db.groups().upsert(saved); saved.id }
+                    cats.forEach { c ->
+                        val want = c.id in linked
+                        if (want && c.groupId != id) repo.db.categories().upsert(c.copy(groupId = id))
+                        if (!want && c.groupId == id) repo.db.categories().upsert(c.copy(groupId = null))
+                    }
+                }
+            },
+            onDelete = { scope.launch { repo.db.groups().unlink(g.id); repo.db.groups().delete(g) } })
     }
 }
 
@@ -309,12 +388,75 @@ private fun CatRow(c: Category, cur: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CategoryDialog(c: Category, onDismiss: () -> Unit, onSave: (Category) -> Unit, onDelete: () -> Unit) {
+private fun GroupDialog(
+    g: CategoryGroup, cats: List<Category>, onDismiss: () -> Unit,
+    onSave: (CategoryGroup, Set<Long>) -> Unit, onDelete: () -> Unit,
+) {
+    var name by remember { mutableStateOf(g.name) }
+    var emoji by remember { mutableStateOf(g.emoji) }
+    var color by remember { mutableStateOf(g.color) }
+    var linked by remember { mutableStateOf(cats.filter { g.id != 0L && it.groupId == g.id }.map { it.id }.toSet()) }
+    var askDelete by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (g.id == 0L) "New main category" else "Edit main category") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(emoji, { emoji = it.take(4) }, label = { Text("Icon") }, singleLine = true,
+                        modifier = Modifier.width(80.dp))
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedTextField(name, { name = it }, label = { Text("Name, like Office") }, singleLine = true)
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    palette.forEach { p ->
+                        Box(
+                            Modifier.size(28.dp).background(Color(p), CircleShape)
+                                .then(if (p == color) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                                .clickable { color = p }
+                        )
+                    }
+                }
+                Text("Categories under it", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                Text("Tip: make separate categories like \"Office travel\" and \"Office food\" so they don't mix with your personal ones.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    cats.forEach { c ->
+                        FilterChip(c.id in linked, {
+                            linked = if (c.id in linked) linked - c.id else linked + c.id
+                        }, { Text("${c.emoji} ${c.name}") })
+                    }
+                }
+                if (g.id != 0L) TextButton(onClick = { askDelete = true }) { Text("Delete main category", color = ExpenseRed) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                onSave(g.copy(name = name.trim(), emoji = emoji.ifBlank { "🗂️" }, color = color), linked)
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+    if (askDelete) AlertDialog(
+        onDismissRequest = { askDelete = false },
+        title = { Text("Delete ${g.name}?") },
+        text = { Text("Its categories and their transactions stay. They just won't be grouped any more.") },
+        confirmButton = { TextButton(onClick = { onDelete(); askDelete = false; onDismiss() }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun CategoryDialog(c: Category, groups: List<CategoryGroup>, onDismiss: () -> Unit, onSave: (Category) -> Unit, onDelete: () -> Unit) {
     var name by remember { mutableStateOf(c.name) }
     var emoji by remember { mutableStateOf(c.emoji) }
     var budget by remember { mutableStateOf(if (c.budget > 0) formatPlain(c.budget) else "") }
     var color by remember { mutableStateOf(c.color) }
     var income by remember { mutableStateOf(c.isIncome) }
+    var groupId by remember { mutableStateOf(c.groupId) }
     var askDelete by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -338,6 +480,13 @@ private fun CategoryDialog(c: Category, onDismiss: () -> Unit, onSave: (Category
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (groups.isNotEmpty()) {
+                    Text("Main category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(groupId == null, { groupId = null }, { Text("None") })
+                        groups.forEach { g -> FilterChip(groupId == g.id, { groupId = g.id }, { Text("${g.emoji} ${g.name}") }) }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     palette.forEach { p ->
@@ -354,7 +503,7 @@ private fun CategoryDialog(c: Category, onDismiss: () -> Unit, onSave: (Category
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = {
                 onSave(c.copy(name = name.trim(), emoji = emoji.ifBlank { "🏷️" }, color = color, isIncome = income,
-                    budget = if (income) 0.0 else Money.parse(budget) ?: 0.0))
+                    budget = if (income) 0.0 else Money.parse(budget) ?: 0.0, groupId = groupId))
                 onDismiss()
             }) { Text("Save") }
         },
@@ -489,16 +638,23 @@ private fun RecurringDialog(
 fun AccountsScreen(nav: NavHostController) {
     val prefs by repo.prefs.state.collectAsState()
     var newName by remember { mutableStateOf("") }
+    val net by remember { repo.db.txns().netByAccount() }.collectAsState(initial = emptyList())
+    val tIn by remember { repo.db.txns().transfersIn() }.collectAsState(initial = emptyList())
+    val balances = Budgets.balances(prefs.accounts, prefs.openingBalances, net, tIn).toMap()
+    var setting by remember { mutableStateOf<String?>(null) }
     Scaffold(topBar = { BackBar("Accounts", { nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
-                Text("The first account is picked by default when you add something.",
+                Text("The first account is picked by default when you add something. " +
+                    "Tap an account to enter what's in it now, and Hisaab keeps its balance up to date from there.",
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
             items(prefs.accounts) { a ->
                 val i = prefs.accounts.indexOf(a)
                 ListItem(
                     headlineContent = { Text(a) },
+                    supportingContent = { Text("Balance " + Money.fmt(balances[a] ?: 0.0, prefs.currency)) },
+                    modifier = Modifier.clickable { setting = a },
                     trailingContent = {
                         Row {
                             if (i > 0) TextButton(onClick = {
@@ -521,6 +677,14 @@ fun AccountsScreen(nav: NavHostController) {
                     }) { Text("Add") }
                 }
             }
+        }
+    }
+    setting?.let { a ->
+        TextPrompt("How much is in $a right now?", formatPlain(balances[a] ?: 0.0), numeric = true,
+            onDismiss = { setting = null }) { v ->
+            val want = Money.parse(v) ?: return@TextPrompt
+            val counted = (balances[a] ?: 0.0) - (prefs.openingBalances[a] ?: 0.0)
+            repo.prefs.setOpening(a, want - counted)
         }
     }
 }
