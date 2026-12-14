@@ -134,13 +134,19 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         db.rules().upsert(MerchantRule(key, cat))
     }
 
-    /** The category you last used for this payee, if it still exists and fits income or spending. */
+    /**
+     * The category of the latest payment with the same name, so a new one to the same payee gets it
+     * too. Falls back to the category last picked for that payee when no such payment is left.
+     */
     suspend fun learnedCategory(merchant: String, isIncome: Boolean): Long? {
         val key = payeeKey(merchant)
         if (key.isEmpty()) return null
+        val cats = db.categories().allOnce()
+        fun fits(id: Long?) = id != null && cats.any { it.id == id && it.isIncome == isIncome }
+        val latest = db.txns().latestCategoryFor(key, if (isIncome) TxnType.INCOME else TxnType.EXPENSE)
+        if (fits(latest)) return latest
         val rule = db.rules().get(key) ?: return null
-        val cat = db.categories().allOnce().firstOrNull { it.id == rule.categoryId } ?: return null
-        return if (cat.isIncome == isIncome) cat.id else null
+        return if (fits(rule.categoryId)) rule.categoryId else null
     }
 
     suspend fun confirm(t: Txn) = saveTxn(t.copy(status = TxnStatus.CONFIRMED))

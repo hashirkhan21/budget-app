@@ -43,6 +43,11 @@ interface TxnDao {
     suspend fun findSimilarAll(amount: Double, from: Long, to: Long): List<Txn>
 
     /** Counts a recurring bill already added for this due time, deleted ones too, so it's never added twice. */
+    /** The category of the most recent payment with this name (any case, spaces trimmed) and type. */
+    @Query("""SELECT categoryId FROM transactions WHERE deleted = 0 AND status = 'CONFIRMED' AND type = :type
+        AND categoryId IS NOT NULL AND LOWER(TRIM(merchant)) = :key ORDER BY timestamp DESC, updatedAt DESC LIMIT 1""")
+    suspend fun latestCategoryFor(key: String, type: String): Long?
+
     @Query("SELECT COUNT(*) FROM transactions WHERE source = 'RECURRING' AND merchant = :name AND timestamp = :at")
     suspend fun recurringAddedAt(name: String, at: Long): Int
 
