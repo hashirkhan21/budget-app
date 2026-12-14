@@ -726,7 +726,8 @@ fun SheetSetupScreen(nav: NavHostController) {
     var found by remember { mutableStateOf<Backup.Fetched?>(null) }
 
     fun saveFields() {
-        repo.prefs.edit { putString("sheetUrl", url.trim()); putString("sheetToken", token.trim()) }
+        url = com.hashir.hisaab.sync.SheetLink.clean(url)
+        repo.prefs.edit { putString("sheetUrl", url); putString("sheetToken", token.trim()) }
         Workers.schedule(ctx)
     }
 
