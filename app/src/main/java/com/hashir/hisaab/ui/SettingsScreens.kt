@@ -231,7 +231,7 @@ fun SettingsScreen(nav: NavHostController) {
                 ) { nav.navigate("detection") }
             }
             item {
-                NavRow("Banking apps", "Link HBL, Meezan, JazzCash or any other bank or wallet app on your phone") { nav.navigate("bankapps") }
+                NavRow("Banking apps", "Link HBL, Meezan, JazzCash or any other bank or wallet app, and banks that send email alerts") { nav.navigate("bankapps") }
             }
             item {
                 SwitchRow(

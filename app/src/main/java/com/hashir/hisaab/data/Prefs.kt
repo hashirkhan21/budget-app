@@ -39,6 +39,12 @@ class Prefs(context: Context) {
         val autoBackup: Boolean,
         /** Which set of built-in accounts and apps has been added, so new ones (like JazzCash) are added once. */
         val defaultsVersion: Int,
+        /** Banks whose alert emails your Sheet's script reads: sender address or domain = account. */
+        val emailSources: Map<String, String>,
+        /** The list last accepted by the script, so it's only sent again after a change. */
+        val emailSourcesSent: String,
+        /** Why the script didn't take the list, or empty. */
+        val emailProblem: String,
     )
 
     private val _state = MutableStateFlow(read())
@@ -69,6 +75,9 @@ class Prefs(context: Context) {
         backupProblem = sp.getString("backupProblem", "") ?: "",
         autoBackup = sp.getBoolean("autoBackup", true),
         defaultsVersion = sp.getInt("defaultsVersion", 0),
+        emailSources = parseApps(sp.getString("emailSources", null) ?: DEFAULT_EMAIL_SOURCES),
+        emailSourcesSent = sp.getString("emailSourcesSent", "") ?: "",
+        emailProblem = sp.getString("emailProblem", "") ?: "",
     )
 
     fun edit(block: SharedPreferences.Editor.() -> Unit) {
@@ -89,10 +98,15 @@ class Prefs(context: Context) {
         putString("openingBalances", opening.filterValues { it != 0.0 }.entries.joinToString("\n") { "${it.key}=${it.value}" })
     }
 
+    fun setEmailSources(map: Map<String, String>) =
+        edit { putString("emailSources", map.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+
     fun setWatchedApps(map: Map<String, String>) =
         edit { putString("watchedApps", map.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
 
     companion object {
+        const val DEFAULT_EMAIL_SOURCES = "ubl.com.pk=UBL"
+
         /** The JazzCash app on Google Play. */
         const val JAZZCASH_APP = "com.techlogix.mobilinkcustomer"
 

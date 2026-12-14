@@ -32,7 +32,7 @@ None of SadaPay, UBL, Easypaisa, NayaPay or JazzCash offer a way for outside app
 
 **If payments stop being picked up** (most often right after installing a new version): open Settings > Find payments. If the top card is red and says Android isn't sending notifications to Hisaab, tap **Reconnect**. If it stays red, switch Hisaab off and on again under Notification access, and turn on Autostart for Hisaab. The "Last read from each app" list shows when each app last sent something Hisaab could read. SadaPay may not show any notification for money you send from inside its app; add those with the widget's + SadaPay button.
 
-**Adding another bank or wallet** (HBL, Meezan, Askari or any other): Settings > **Banking apps**. Banks and wallets it recognises on your phone are listed with a **Link** button; for any other app, search for it by name. Pick which account its payments go to, or type a new account name. **Change** and **Remove** are next to each linked app. No code change or update is needed. Bank SMS go to an account whose name appears in the sender or message, so an account named HBL gets HBL's SMS.
+**Adding another bank or wallet** (HBL, Meezan, Askari or any other): Settings > **Banking apps**. Banks and wallets it recognises on your phone are listed with a **Link** button; for any other app, search for it by name. Pick which account its payments go to, or type a new account name. **Change** and **Remove** are next to each linked app. No code change or update is needed. For a bank that sends email alerts instead, add it under **Email alerts** on the same screen. Bank SMS go to an account whose name appears in the sender or message, so an account named HBL gets HBL's SMS.
 
 JazzCash is added for you as an account, linked to the JazzCash app. If you restore an older backup, it's added again afterwards.
 
@@ -45,7 +45,7 @@ If a message is missed or read wrong: Settings > **Detection log and message tes
 1. Create a new Google Sheet (any name, for example "Hisaab").
 2. **Extensions > Apps Script**. Delete what's there and paste all of [`sheet/Code.gs`](sheet/Code.gs).
 3. On the `TOKEN` line, replace `change-this-secret-word` with a secret word of your own.
-4. Check the UBL line in `EMAIL_SOURCES`. Open one UBL alert email in Gmail and look at the sender's address. If it isn't from `ubl.com.pk`, change the query to match it.
+4. Leave `EMAIL_SOURCES` as it is. Which banks' emails are read is set in the app (step 7 and below).
 5. Pick **setup** in the function list at the top and press **Run**. Google asks you to allow the script to use your Sheet and read Gmail. Because it's your own script, Google shows "Google hasn't verified this app": choose **Advanced > Go to (your project)**, then **Allow**.
 6. **Deploy > New deployment**, type **Web app**, Execute as **Me**, Who has access **Anyone**, then **Deploy**. Copy the **Web app URL**.
 7. In Hisaab: **Settings > Google Sheet**. Paste the URL and your secret word, pick how often to sync, and tap **Save and sync now**.
@@ -53,13 +53,14 @@ If a message is missed or read wrong: Settings > **Detection log and message tes
 What happens after that:
 
 - Every 3, 6 or 12 hours, or only when you tap **Save and sync now** (your choice), the app sends new, edited and deleted transactions to the **Transactions** tab.
-- Every hour, the script checks Gmail for new UBL alerts and puts them in the **From email** tab. The next sync brings them into the app's inbox.
+- Every hour, the script checks Gmail for new bank alert emails and puts them in the **From email** tab. The next sync brings them into the app's inbox.
+- **Which banks' emails are read** is set in the app: Settings > **Banking apps** > **Email alerts**. UBL (`ubl.com.pk`) is there to start with. To add a bank, open one of its alert emails, copy who it's from (the whole address or just the part after @), pick the account, and tap **Add email alerts**. The next sync sends the list to your script, so you never edit the script for this. The screen says whether your Sheet has the list.
 - The **Summary** tab shows this month by category and month-by-month totals.
 - Once a day after a sync, or only when you tap **Back up now** (your choice), the app copies everything to a **Backup** tab: categories and main categories, budgets, accounts and starting balances, monthly bills, tasks, reminders, goals, lent and borrowed money, learned payee categories, the Recycle bin and settings. Notification and SMS text is never sent. Don't edit this tab by hand.
 - The app is the main copy. Edits made by hand in the Sheet are overwritten when that transaction changes in the app.
 - **New phone or reinstalled:** Settings > Google Sheet, enter the link and secret word, then **Restore everything**. It shows when the backup was saved and what's in it before replacing anything. Afterwards, turn on notification access again in Settings > Find payments (Android removes it on uninstall).
 
-**Already set the script up before?** Paste the new `sheet/Code.gs` over the old one (keep your own `TOKEN` and `EMAIL_SOURCES` lines), then **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The URL stays the same. This adds the **To account** and **Main category** columns, a "by main category" table on the Summary tab, and the **Backup** tab. Until you update it, Settings > Google Sheet says the script needs updating when it tries to back up.
+**Already set the script up before?** Paste the new `sheet/Code.gs` over the old one (keep your own `TOKEN` and `EMAIL_SOURCES` lines), then **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The URL stays the same. This adds the **To account** and **Main category** columns, a "by main category" table on the Summary tab, the **Backup** tab, and lets the app set which banks' emails are read. Your old `EMAIL_SOURCES` line is used until the app sends its list. Until you update it, Settings > Google Sheet says the script needs updating when it tries to back up.
 
 "Anyone" access only means the link works without a Google sign-in; without the secret word the script refuses every request.
 

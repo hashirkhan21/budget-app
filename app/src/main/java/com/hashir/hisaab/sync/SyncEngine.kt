@@ -86,8 +86,31 @@ class SyncEngine(private val repo: Repo) {
                 put("ids", ackIds)
             })
         }
+        sendEmailSources()
         autoBackup()
         return Result(dirty.size, imported)
+    }
+
+    /**
+     * Tells the Sheet's script which banks' alert emails to read, after you change the list in the app.
+     * An older script doesn't know this request; that shows in Settings and doesn't stop the sync.
+     */
+    private fun sendEmailSources() {
+        val p = repo.prefs.now
+        val list = p.emailSources.entries.joinToString("\n") { "${it.key}=${it.value}" }
+        if (list == p.emailSourcesSent) return
+        try {
+            SheetClient.call(p.sheetUrl, JSONObject().apply {
+                put("token", p.sheetToken)
+                put("action", "emailSources")
+                put("sources", JSONArray().apply {
+                    p.emailSources.forEach { (sender, account) -> put(JSONObject().put("sender", sender).put("account", account)) }
+                })
+            })
+            repo.prefs.edit { putString("emailSourcesSent", list); putString("emailProblem", "") }
+        } catch (e: Exception) {
+            repo.prefs.edit { putString("emailProblem", e.message ?: e.javaClass.simpleName) }
+        }
     }
 
     /**

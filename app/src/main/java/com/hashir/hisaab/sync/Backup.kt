@@ -211,6 +211,7 @@ object Codec {
         .put("watchedApps", p.watchedApps.entries.joinToString("\n") { "${it.key}=${it.value}" })
         .put("startOfMonthDay", p.startOfMonthDay).put("rollover", p.rollover).put("appLock", p.appLock)
         .put("lastRecap", p.lastRecap).put("autoBackup", p.autoBackup).put("defaultsVersion", p.defaultsVersion)
+        .put("emailSources", p.emailSources.entries.joinToString("\n") { "${it.key}=${it.value}" })
         .put("accounts", p.accounts.joinToString("|"))
         .put("openingBalances", p.openingBalances.entries.joinToString("\n") { "${it.key}=${it.value}" })
 
@@ -228,6 +229,9 @@ object Codec {
         if (o.has("autoBackup")) putBoolean("autoBackup", o.getBoolean("autoBackup"))
         // Older backups have no number, so accounts added since (like JazzCash) are added after restoring.
         putInt("defaultsVersion", o.optInt("defaultsVersion", 0))
+        if (o.has("emailSources")) putString("emailSources", o.getString("emailSources"))
+        // Sent to the script again on the next sync, in case the Sheet's list differs.
+        putString("emailSourcesSent", "")
         if (o.has("accounts")) putString("accounts", o.getString("accounts"))
         if (o.has("openingBalances")) putString("openingBalances", o.getString("openingBalances"))
     }

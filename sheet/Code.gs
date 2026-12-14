@@ -15,8 +15,8 @@
 const TOKEN = 'change-this-secret-word';
 
 /**
- * Gmail searches for payment alert emails. Open one UBL alert email and check who it's from,
- * then adjust the query if needed. You can add more lines for other banks.
+ * Gmail searches for payment alert emails. You don't need to edit these any more: once the app
+ * sends its list (Settings > Banking apps > Email alerts), the app's list is used instead.
  */
 const EMAIL_SOURCES = [
   { account: 'UBL', query: 'from:ubl.com.pk newer_than:3d' },
@@ -51,6 +51,7 @@ function doPost(e) {
       if (body.action === 'restore') return out(restore());
       if (body.action === 'backup') return out(saveBackup(body.rows || [], body.at));
       if (body.action === 'readBackup') return out(readBackup());
+      if (body.action === 'emailSources') return out(saveEmailSources(body.sources || []));
       return out({ ok: false, error: 'Unknown action' });
     } finally {
       lock.releaseLock();
@@ -196,6 +197,33 @@ function ack(ids) {
   return { ok: true };
 }
 
+/**
+ * The banks whose emails are read: the list sent from the app, or EMAIL_SOURCES above until it has sent one.
+ * Only plain addresses and domains are accepted, so the list can't be used to search anything else in Gmail.
+ */
+function emailSources() {
+  const saved = PropertiesService.getScriptProperties().getProperty('emailSources');
+  if (saved === null) return EMAIL_SOURCES;
+  return JSON.parse(saved).map(function (s) {
+    return { account: s.account, query: 'from:' + s.sender + ' newer_than:3d' };
+  });
+}
+
+const SENDER_OK = /^[A-Za-z0-9._+-]+(@[A-Za-z0-9.-]+)?$/;
+
+function saveEmailSources(list) {
+  const clean = [];
+  list.forEach(function (s) {
+    const sender = String(s.sender || '').trim().replace(/^@/, '');
+    const account = String(s.account || '').trim().slice(0, 40);
+    if (sender.length >= 3 && sender.length <= 80 && SENDER_OK.test(sender) && account) clean.push({ sender: sender, account: account });
+  });
+  PropertiesService.getScriptProperties().setProperty('emailSources', JSON.stringify(clean));
+  const running = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'scanEmails'; });
+  if (clean.length && !running) ScriptApp.newTrigger('scanEmails').timeBased().everyHours(1).create();
+  return { ok: true, count: clean.length };
+}
+
 /** Runs every hour on Google's servers (not on your phone). Reads new alert emails. */
 function scanEmails() {
   const props = PropertiesService.getScriptProperties();
@@ -205,7 +233,7 @@ function scanEmails() {
   const sh = getSheet(INBOX_SHEET, INBOX_HEADERS);
   const rows = [];
 
-  EMAIL_SOURCES.forEach(function (src) {
+  emailSources().forEach(function (src) {
     const threads = GmailApp.search(src.query, 0, 30);
     threads.forEach(function (th) {
       th.getMessages().forEach(function (m) {
@@ -337,7 +365,7 @@ function setup() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'scanEmails') ScriptApp.deleteTrigger(t);
   });
-  if (EMAIL_SOURCES.length) {
+  if (emailSources().length) {
     ScriptApp.newTrigger('scanEmails').timeBased().everyHours(1).create();
     scanEmails();
   }
@@ -345,7 +373,7 @@ function setup() {
 
 /** Handy for checking your UBL email format: run it and look at View > Logs. */
 function testLatestEmail() {
-  EMAIL_SOURCES.forEach(function (src) {
+  emailSources().forEach(function (src) {
     const th = GmailApp.search(src.query, 0, 1)[0];
     if (!th) { Logger.log('No email found for: ' + src.query); return; }
     const m = th.getMessages().pop();

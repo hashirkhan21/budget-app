@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -82,6 +85,8 @@ fun BankAppsScreen(nav: NavHostController) {
     var query by rememberSaveable { mutableStateOf("") }
     var picking by remember { mutableStateOf<PhoneApp?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
+    var newSender by rememberSaveable { mutableStateOf("") }
+    var newEmailAccount by rememberSaveable { mutableStateOf("") }
     val watched = prefs.watchedApps
 
     Scaffold(topBar = { BackBar("Banking apps", { nav.popBackStack() }) }) { pad ->
@@ -151,6 +156,65 @@ fun BankAppsScreen(nav: NavHostController) {
                             OutlinedButton(onClick = { picking = app }) { Text("Link") }
                         }
                     }
+                }
+            }
+            item { SectionTitle("Email alerts") }
+            item {
+                Text(
+                    "For banks that email you about payments, like UBL. Your Sheet's script reads these emails in your " +
+                        "own Google account every hour, and the next sync brings the payments here.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+            items(prefs.emailSources.entries.toList(), key = { "e-" + it.key }) { (sender, account) ->
+                AppRow(null, sender, "Goes to $account") {
+                    TextButton(onClick = { repo.prefs.setEmailSources(prefs.emailSources - sender) }) { Text("Remove") }
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val sender = newSender.trim().removePrefix("@").lowercase()
+                    val senderOk = Regex("^[a-z0-9._+-]+(@[a-z0-9.-]+)?$").matches(sender) && '.' in sender && sender.length in 3..80
+                    OutlinedTextField(
+                        newSender, { newSender = it }, singleLine = true,
+                        label = { Text("Sender's email or domain") },
+                        supportingText = { Text("Open one alert email and copy who it's from, like alerts@hbl.com or just hbl.com") },
+                        isError = newSender.isNotBlank() && !senderOk,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(newEmailAccount, { newEmailAccount = it }, singleLine = true,
+                        label = { Text("Account") }, modifier = Modifier.fillMaxWidth())
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        prefs.accounts.filter { it != "Cash" }.forEach { a ->
+                            FilterChip(selected = newEmailAccount.equals(a, true), onClick = { newEmailAccount = a }, label = { Text(a) })
+                        }
+                    }
+                    val account = newEmailAccount.trim().replace("|", "").replace("=", "")
+                    Button(
+                        enabled = senderOk && account.isNotEmpty(),
+                        onClick = {
+                            scope.launch {
+                                val name = prefs.accounts.firstOrNull { it.equals(account, true) } ?: account.also { repo.addAccount(it) }
+                                repo.prefs.setEmailSources(repo.prefs.now.emailSources + (sender to name))
+                                newSender = ""; newEmailAccount = ""
+                                Toast.makeText(ctx, "Added. It's sent to your Sheet on the next sync.", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    ) { Text("Add email alerts") }
+                    val listText = prefs.emailSources.entries.joinToString("\n") { "${it.key}=${it.value}" }
+                    Text(
+                        when {
+                            prefs.emailProblem.contains("Unknown action", true) ->
+                                "Your Sheet's script needs updating before it can take this list. Paste the new Code.gs and deploy a new version (see SETUP.md)."
+                            prefs.emailProblem.isNotBlank() -> "Couldn't send the list to your Sheet: ${prefs.emailProblem}"
+                            prefs.sheetUrl.isBlank() -> "Add your Sheet link in Settings > Google Sheet first."
+                            listText == prefs.emailSourcesSent -> "Your Sheet has this list."
+                            else -> "Sent to your Sheet on the next sync."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (prefs.emailProblem.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             item {
