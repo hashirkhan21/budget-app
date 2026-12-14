@@ -59,13 +59,31 @@ object TxnParser {
 
     fun looksLikeMoney(text: String) = amountRe.containsMatchIn(text)
 
+    /** Safety and help lines banks add to real alerts, like "Never share your OTP" or "For queries call...". */
+    private val footer = Regex(
+        "\\b(never (?:share|disclose|ask)|do not (?:share|disclose)|don'?t (?:share|disclose)|will never|beware|" +
+            "fraud|scam|for (?:any )?(?:quer(?:y|ies)|complaints?|help|assistance)|call us|helpline|" +
+            "contact (?:us|cent(?:er|re)))\\b",
+        opt
+    )
+
+    /**
+     * Drops those lines before reading, so a footer can't make a real payment look like an OTP or a
+     * scam warning. A line that also has an amount in it is kept, so a real OTP message is still skipped.
+     */
+    fun withoutFooters(raw: String): String =
+        raw.replace(Regex("\\b(rs|pkr)\\.\\s*", opt)) { "${it.groupValues[1]} " }
+            .split(Regex("(?<=[.!?])\\s+|\\n+"))
+            .filter { line -> !footer.containsMatchIn(line) || amountRe.containsMatchIn(line) }
+            .joinToString(" ")
+
     /**
      * [fromWallet] is true for the banking apps you listed. Their alerts are trusted a little more:
      * an amount without Rs is accepted, and an alert with no clue about direction is kept as spending
      * for you to check rather than dropped.
      */
     fun parse(raw: String, fromWallet: Boolean = false): Parsed? {
-        val text = raw.replace('\n', ' ').replace(Regex("\\s+"), " ")
+        val text = withoutFooters(raw).replace(Regex("\\s+"), " ")
         if (skip.containsMatchIn(text)) return null
         val amount = findAmount(text) ?: (if (fromWallet) findBareAmount(text) else null) ?: return null
         if (amount <= 0) return null

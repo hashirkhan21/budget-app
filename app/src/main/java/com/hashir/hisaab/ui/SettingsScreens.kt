@@ -226,8 +226,8 @@ fun SettingsScreen(nav: NavHostController) {
             item {
                 NavRow(
                     "Read banking app notifications",
-                    if (listenerOn) "On. Easypaisa, NayaPay and the other apps you list are read on the phone."
-                    else "Off. Tap to allow Hisaab to read Easypaisa and NayaPay notifications.",
+                    if (listenerOn) "On. Easypaisa, NayaPay, JazzCash, UBL and the other apps you list are read on the phone."
+                    else "Off. Tap to allow Hisaab to read Easypaisa, NayaPay, JazzCash and UBL notifications.",
                 ) { nav.navigate("detection") }
             }
             item {

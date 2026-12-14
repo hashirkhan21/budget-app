@@ -20,6 +20,7 @@ const TOKEN = 'change-this-secret-word';
  */
 const EMAIL_SOURCES = [
   { account: 'UBL', query: 'from:ubl.com.pk newer_than:3d' },
+  // { account: 'JazzCash', query: 'from:jazzcash.com.pk newer_than:3d' },
   // { account: 'SadaPay', query: 'from:sadapay.pk newer_than:3d' },
 ];
 
@@ -234,8 +235,19 @@ const EXPENSE_WORDS = ['sent', 'paid', 'debited', 'debit of', 'transferred', 'tr
 const INCOME_WORDS = ['received', 'credited', 'credit of', 'deposited', 'deposit of', 'added to your', 'refund', 'refunded',
   'cashback', 'sent you', 'has sent', 'transferred to your', 'sent to your', 'you got', 'incoming', 'salary', 'into your'];
 
+// Safety and help lines banks add to real alerts. Dropped first, unless the line has an amount in it.
+const FOOTER = /\b(never (?:share|disclose|ask)|do not (?:share|disclose)|don'?t (?:share|disclose)|will never|beware|fraud|scam|for (?:any )?(?:quer(?:y|ies)|complaints?|help|assistance)|call us|helpline|contact (?:us|cent(?:er|re)))\b/i;
+const HAS_AMOUNT = /\b(?:rs|pkr)\.?\s*:?\s*[0-9]|[0-9]\s*(?:rs|pkr)\b/i;
+
+function withoutFooters(raw) {
+  return raw.replace(/\b(rs|pkr)\.\s*/gi, '$1 ')
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter(function (line) { return !FOOTER.test(line) || HAS_AMOUNT.test(line); })
+    .join(' ');
+}
+
 function parsePayment(raw) {
-  const text = raw.replace(/\s+/g, ' ');
+  const text = withoutFooters(raw).replace(/\s+/g, ' ');
   if (SKIP.test(text)) return null;
   let amount = null;
   AMOUNT.lastIndex = 0;

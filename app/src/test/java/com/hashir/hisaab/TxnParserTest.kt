@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Made-up alerts in the wording SadaPay, NayaPay, Easypaisa and UBL use. */
+/** Made-up alerts in the wording SadaPay, NayaPay, Easypaisa, JazzCash and UBL use. */
 class TxnParserTest {
     private fun spent(text: String, amount: Double, merchant: String? = null) {
         val p = TxnParser.parse(text, fromWallet = true)
@@ -40,6 +40,26 @@ class TxnParserTest {
     @Test fun walletAdded() = received("Money Received\nPKR 10,000 has been added to your wallet", 10000.0)
     @Test fun ublDebit() = spent("UBL: Your A/C ****1234 has been debited with PKR 4,250.00 on 13-12-2026. Avl Bal PKR 20,000", 4250.0)
     @Test fun ublCredit() = received("UBL: PKR 15,000.00 credited to your A/C ****1234 from HASSAN. Avl Bal PKR 35,000", 15000.0)
+
+    @Test fun ublEmailWithSafetyFooter() = spent(
+        "UBL netbanking: Transaction Alert for Account No: 34*****62\nDear MUHAMMAD HASHIR KHAN ,\n\n" +
+            "You paid PKR. 5,000.00 to MUHAMMAD HASHIR KHAN via Raast.\n\nTransaction Type: Inter Bank Funds Transfer Raast\n\n" +
+            "For any query please call UBL contact center at 111-825-888.\n\nPlease remember that UBL Netbanking will never ask you " +
+            "for any information through an email. Any such email received is a scam/fraud. If you have provided any information " +
+            "immediately change your Netbanking Password and Pin Information.",
+        5000.0, "MUHAMMAD HASHIR KHAN",
+    )
+    @Test fun bankSmsWithOtpWarning() = spent(
+        "PKR 2,000.00 has been debited from your A/C ****62 via Raast to ALI. Never share your OTP or PIN with anyone. For queries call 111-825-888",
+        2000.0,
+    )
+    @Test fun jazzCashSent() = spent("JazzCash\nYou have successfully sent Rs. 1,000.00 to Ali Raza. TID: 123456789. Never share your MPIN.", 1000.0, "Ali Raza")
+    @Test fun jazzCashReceived() = received("JazzCash\nYou have received Rs. 2,500.00 from Sara Khan. TID: 987654321.", 2500.0, "Sara Khan")
+    @Test fun otpWithWarningIsStillSkipped() =
+        assertNull(TxnParser.parse("Your OTP for a payment of Rs 500 is 123456. Do not share it with anyone.", fromWallet = true))
+
+    @Test fun jazzCashIsNotAMobileBill() =
+        assertEquals("Transfers", com.hashir.hisaab.data.CategoryGuess.guess("Ali Raza JazzCash You have sent Rs. 1,000 to Ali Raza", false))
 
     @Test fun balanceIsNotTheAmount() {
         val p = TxnParser.parse("Available balance PKR 10,000. You sent PKR 200 to Asad", fromWallet = true)

@@ -37,6 +37,8 @@ class Prefs(context: Context) {
         val backupProblem: String,
         /** Back up once a day after a sync. Off means only when you tap Back up now. */
         val autoBackup: Boolean,
+        /** Which set of built-in accounts and apps has been added, so new ones (like JazzCash) are added once. */
+        val defaultsVersion: Int,
     )
 
     private val _state = MutableStateFlow(read())
@@ -66,6 +68,7 @@ class Prefs(context: Context) {
         lastBackupAt = sp.getLong("lastBackupAt", 0),
         backupProblem = sp.getString("backupProblem", "") ?: "",
         autoBackup = sp.getBoolean("autoBackup", true),
+        defaultsVersion = sp.getInt("defaultsVersion", 0),
     )
 
     fun edit(block: SharedPreferences.Editor.() -> Unit) {
@@ -90,12 +93,16 @@ class Prefs(context: Context) {
         edit { putString("watchedApps", map.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
 
     companion object {
-        const val DEFAULT_ACCOUNTS = "Cash|SadaPay|UBL|Easypaisa|NayaPay"
+        /** The JazzCash app on Google Play. */
+        const val JAZZCASH_APP = "com.techlogix.mobilinkcustomer"
+
+        const val DEFAULT_ACCOUNTS = "Cash|SadaPay|UBL|Easypaisa|NayaPay|JazzCash"
 
         /** Package name = account it belongs to. Editable in Settings > Detection. */
         const val DEFAULT_APPS = "pk.com.telenor.phoenix=Easypaisa\n" +
             "com.nayapay.app=NayaPay\n" +
             "app.com.brd=UBL\n" +
+            "$JAZZCASH_APP=JazzCash\n" +
             "com.sadapay.app=SadaPay"
 
         fun parseApps(s: String): Map<String, String> = s.lines()

@@ -38,6 +38,7 @@ class SmsReceiver : BroadcastReceiver() {
             "sadapay" in s -> "SadaPay"
             "nayapay" in s -> "NayaPay"
             "easypaisa" in s -> "Easypaisa"
+            "jazzcash" in s || "jazz cash" in s -> "JazzCash"
             "ubl" in s -> "UBL"
             Regex("\\b(a/c|acct|account|wallet|debited|credited|ibft|raast)\\b").containsMatchIn(s) -> "Bank"
             else -> null

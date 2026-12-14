@@ -28,6 +28,18 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         accountsToPrefs()
     }
 
+    /**
+     * Adds accounts and banking apps that later versions built in, once. JazzCash came in version 1.
+     * A backup from before then sets the number back, so restoring it adds JazzCash again.
+     */
+    suspend fun upgradeDefaults() {
+        if (prefs.now.defaultsVersion >= 1) return
+        val apps = prefs.now.watchedApps
+        if (!apps.containsKey(Prefs.JAZZCASH_APP)) prefs.setWatchedApps(apps + (Prefs.JAZZCASH_APP to "JazzCash"))
+        if (db.accounts().allOnce().none { it.name.equals("JazzCash", true) }) addAccount("JazzCash")
+        prefs.edit { putInt("defaultsVersion", 1) }
+    }
+
     private suspend fun accountsToPrefs() {
         val list = db.accounts().allOnce()
         if (list.isEmpty()) return
@@ -353,7 +365,9 @@ object CategoryGuess {
     )
 
     fun guess(text: String, isIncome: Boolean): String {
-        val t = text.lowercase()
+        // Wallet and bank names aren't what the money was for ("JazzCash" isn't a Jazz top-up).
+        val t = text.lowercase().replace("jazzcash", " ").replace("jazz cash", " ")
+            .replace("telenor microfinance", " ").replace("telenor bank", " ")
         if (isIncome) {
             return when {
                 "salary" in t -> "Salary"

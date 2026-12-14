@@ -125,6 +125,7 @@ class Backup(private val repo: Repo) {
         if (cats.isEmpty()) repo.seedIfEmpty()
         f.tables["settings"]?.firstOrNull()?.let { Codec.applySettings(repo.prefs, it) }
         repo.ensureAccounts()
+        repo.upgradeDefaults()
         var n = txns.size
         n += try { SyncEngine(repo).restore() } catch (e: Exception) { 0 }
         repo.rescheduleAll()
@@ -209,7 +210,7 @@ object Codec {
         .put("autoAccept", p.autoAccept).put("smsEnabled", p.smsEnabled).put("learnMode", p.learnMode)
         .put("watchedApps", p.watchedApps.entries.joinToString("\n") { "${it.key}=${it.value}" })
         .put("startOfMonthDay", p.startOfMonthDay).put("rollover", p.rollover).put("appLock", p.appLock)
-        .put("lastRecap", p.lastRecap).put("autoBackup", p.autoBackup)
+        .put("lastRecap", p.lastRecap).put("autoBackup", p.autoBackup).put("defaultsVersion", p.defaultsVersion)
         .put("accounts", p.accounts.joinToString("|"))
         .put("openingBalances", p.openingBalances.entries.joinToString("\n") { "${it.key}=${it.value}" })
 
@@ -225,6 +226,8 @@ object Codec {
         if (o.has("appLock")) putBoolean("appLock", o.getBoolean("appLock"))
         if (o.has("lastRecap")) putLong("lastRecap", o.getLong("lastRecap"))
         if (o.has("autoBackup")) putBoolean("autoBackup", o.getBoolean("autoBackup"))
+        // Older backups have no number, so accounts added since (like JazzCash) are added after restoring.
+        putInt("defaultsVersion", o.optInt("defaultsVersion", 0))
         if (o.has("accounts")) putString("accounts", o.getString("accounts"))
         if (o.has("openingBalances")) putString("openingBalances", o.getString("openingBalances"))
     }
