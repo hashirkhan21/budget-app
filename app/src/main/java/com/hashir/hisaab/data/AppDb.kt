@@ -13,7 +13,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         Txn::class, Category::class, Recurring::class, TaskItem::class, Reminder::class, DetectionEntry::class,
         MerchantRule::class, Goal::class, Debt::class, CategoryGroup::class, Account::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
@@ -41,19 +41,23 @@ abstract class AppDb : RoomDatabase() {
 
         private fun open(ctx: Context): AppDb {
             System.loadLibrary("sqlcipher")
-            var key = DbKey.get(ctx)
-            if (key == null) {
-                // The phone can no longer unlock the old key (rare, for example after a system reset of
-                // the Keystore). Set the unreadable file aside and start empty; Restore everything brings
-                // the data back from the Sheet.
+            val key = try {
+                DbKey.get(ctx)
+            } catch (e: DbKey.KeyLost) {
+                // The phone's Keystore no longer has the key (for example after a reset of the screen lock
+                // or a system restore). Set the unreadable file aside with a copy of its key, start empty,
+                // and say so on Home, where Restore everything brings the data back from the Sheet.
+                val tag = System.currentTimeMillis().toString()
                 val f = ctx.getDatabasePath(NAME)
-                if (f.exists()) f.renameTo(java.io.File(f.parentFile, "$NAME.unreadable-${System.currentTimeMillis()}"))
+                if (f.exists()) f.renameTo(java.io.File(f.parentFile, "$NAME.unreadable-$tag"))
                 java.io.File(f.path + "-wal").delete(); java.io.File(f.path + "-shm").delete()
-                key = DbKey.newKey(ctx)
+                DbKey.keepOldKey(ctx, tag)
+                ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putLong("dbSetAsideAt", tag.toLong()).apply()
+                DbKey.newKey(ctx)
             }
             return Room.databaseBuilder(ctx, AppDb::class.java, NAME)
                 .openHelperFactory(SupportOpenHelperFactory(key))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
         }
     }
@@ -169,5 +173,12 @@ object DefaultCategories {
             c("Received", "📥", 0xFF66BB6A, income = true),
             c("Other income", "➕", 0xFF9CCC65, income = true),
         )
+    }
+}
+
+/** Version 6 lets entries in What was read be deleted one at a time or all at once, without reading them again. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `detection_log` ADD COLUMN `hidden` INTEGER NOT NULL DEFAULT 0")
     }
 }

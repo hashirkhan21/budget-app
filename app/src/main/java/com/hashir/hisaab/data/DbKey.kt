@@ -20,22 +20,51 @@ object DbKey {
     private const val ALIAS = "hisaab-db"
     private const val FILE = "dbkey"
 
-    /** Returns the database key, making one the first time. Null if a saved key can't be unlocked. */
-    fun get(ctx: Context): ByteArray? {
+    /** The saved key can never be unlocked again (its Keystore key is gone or was wiped). */
+    class KeyLost(cause: Throwable?) : Exception("The database key can't be unlocked", cause)
+
+    /**
+     * Returns the database key, making one the first time. Throws [KeyLost] only when the Keystore key is
+     * really gone. Any other error is tried again a few times and then thrown as it is, so a passing
+     * Keystore hiccup stops the app from opening this once instead of setting your data aside.
+     */
+    fun get(ctx: Context): ByteArray {
         val sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val iv = sp.getString("iv", null)
-        val data = sp.getString("data", null)
-        if (iv != null && data != null) {
-            return try {
+        val data = sp.getString("data", null) ?: return newKey(ctx)
+        var last: Exception? = null
+        repeat(4) { attempt ->
+            try {
+                val k = keystoreKey(create = false) ?: throw KeyLost(null)
                 val c = Cipher.getInstance("AES/GCM/NoPadding")
-                c.init(Cipher.DECRYPT_MODE, keystoreKey(create = false) ?: return null,
-                    GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
-                c.doFinal(Base64.decode(data, Base64.NO_WRAP))
+                c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+                return c.doFinal(Base64.decode(data, Base64.NO_WRAP))
+            } catch (e: KeyLost) {
+                throw e
+            } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
+                throw KeyLost(e)
+            } catch (e: javax.crypto.AEADBadTagException) {
+                throw KeyLost(e)
+            } catch (e: java.security.UnrecoverableKeyException) {
+                throw KeyLost(e)
             } catch (e: Exception) {
-                null
+                last = e
+                Thread.sleep(250L * (attempt + 1))
             }
         }
-        return newKey(ctx)
+        throw last ?: IllegalStateException("Couldn't unlock the database key")
+    }
+
+    /**
+     * Keeps a copy of the old wrapped key next to the file that was set aside, so the old data could still be
+     * opened if the Keystore key ever comes back, instead of being overwritten by [newKey].
+     */
+    fun keepOldKey(ctx: Context, tag: String) {
+        val sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        ctx.getSharedPreferences("$FILE-$tag", Context.MODE_PRIVATE).edit()
+            .putString("iv", sp.getString("iv", null))
+            .putString("data", sp.getString("data", null))
+            .commit()
     }
 
     /** Makes and saves a new database key, replacing any old one. */

@@ -22,9 +22,11 @@ class SmsReceiver : BroadcastReceiver() {
                 for ((sender, parts) in bySender) {
                     val text = parts.joinToString("") { it.displayMessageBody ?: "" }
                     if (!TxnParser.looksLikeMoney(text)) continue
-                    val account = accountFor(sender, text, app.repo.prefs.now.accounts) ?: continue
+                    // A clear payment SMS from a sender the app can't place still counts, under Bank, for you to confirm.
+                    val account = accountFor(sender, text, app.repo.prefs.now.accounts)
+                        ?: (if (TxnParser.parse(text) != null) "Bank" else continue)
                     val at = parts.first().timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
-                    Detector.handle(TxnSource.SMS, sender, account, text, at)
+                    Detector.handle(TxnSource.SMS, sender, account, text, at, key = "sms|$at")
                 }
             } finally {
                 pending.finish()
@@ -44,7 +46,7 @@ class SmsReceiver : BroadcastReceiver() {
             "nayapay" in s -> "NayaPay"
             "easypaisa" in s -> "Easypaisa"
             "jazzcash" in s || "jazz cash" in s -> "JazzCash"
-            "ubl" in s -> "UBL"
+            Regex("\\bubl\\b").containsMatchIn(s) -> "UBL"
             Regex("\\b(a/c|acct|account|wallet|debited|credited|ibft|raast)\\b").containsMatchIn(s) -> "Bank"
             else -> null
         }

@@ -1,5 +1,6 @@
 package com.hashir.hisaab.sync
 
+import com.hashir.hisaab.data.DetectionEntry
 import com.hashir.hisaab.data.Money
 import com.hashir.hisaab.data.Repo
 import com.hashir.hisaab.data.Txn
@@ -20,7 +21,12 @@ import java.util.Locale
  */
 class SyncEngine(private val repo: Repo) {
 
-    data class Result(val pushed: Int, val imported: Int)
+    data class Result(val pushed: Int, val imported: Int, val unread: Int = 0) {
+        /** What to show after a sync. */
+        fun message(): String = "Synced. Sent $pushed change${if (pushed == 1) "" else "s"}" +
+            (if (imported > 0) ", $imported new from email" else "") +
+            (if (unread > 0) ". $unread email${if (unread == 1) "" else "s"} couldn't be read, see Detection > What was read" else "")
+    }
 
     suspend fun sync(): Result {
         val p = repo.prefs.now
@@ -63,6 +69,7 @@ class SyncEngine(private val repo: Repo) {
         val inbox = reply.optJSONArray("inbox") ?: JSONArray()
         val ackIds = JSONArray()
         var imported = 0
+        var unread = 0
         for (i in 0 until inbox.length()) {
             val o = inbox.getJSONObject(i)
             val id = o.optString("id")
@@ -85,6 +92,15 @@ class SyncEngine(private val repo: Repo) {
                     id = id,
                 )
                 if (t != null) imported++
+            } else if (repo.db.detection().seen("email|$id", 0L) == 0) {
+                // Keep a record instead of dropping it, so it shows in What was read and can be added by hand.
+                repo.db.detection().insert(
+                    DetectionEntry(
+                        source = TxnSource.EMAIL, sender = o.optString("account").ifBlank { "Email" }, text = raw,
+                        at = o.optLong("timestamp", System.currentTimeMillis()), hash = "email|$id", txnId = null,
+                    )
+                )
+                unread++
             }
             ackIds.put(id)
         }
@@ -97,7 +113,7 @@ class SyncEngine(private val repo: Repo) {
         }
         sendEmailSources()
         autoBackup()
-        return Result(dirty.size, imported)
+        return Result(dirty.size, imported, unread)
     }
 
     /**
@@ -127,7 +143,11 @@ class SyncEngine(private val repo: Repo) {
      * here (such as an older script in the Sheet) doesn't stop the sync; it shows in Settings.
      */
     private suspend fun autoBackup() {
-        if (!repo.prefs.now.autoBackup) return
+        val p = repo.prefs.now
+        if (!p.autoBackup) return
+        // After Start from scratch, or when the app had to start empty, the Sheet holds the only full copy.
+        // Don't replace it on its own; Back up now (or Restore) makes that choice.
+        if (maxOf(p.resetAt, p.dbSetAsideAt) > p.lastBackupAt) return
         if (System.currentTimeMillis() - repo.prefs.now.lastBackupAt < 20 * 3_600_000L) return
         try {
             Backup(repo).save()

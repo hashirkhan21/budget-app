@@ -168,6 +168,22 @@ fun HomeScreen(nav: NavHostController) {
                 }
             }
             item { SummaryCard(spent, income, totalBudget, cur, period.start, period.end, offset == 0) }
+            if (prefs.dbSetAsideAt > 0) item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Hisaab started fresh on ${Fmt.day(prefs.dbSetAsideAt)}", fontWeight = FontWeight.SemiBold)
+                        Text("Android could no longer unlock the data saved on this phone, so it was set aside and kept. " +
+                            "Restore everything from your Sheet to bring your records back.", style = MaterialTheme.typography.bodySmall)
+                        Row {
+                            TextButton(onClick = { nav.navigate("sheet") }) { Text("Restore from Sheet") }
+                            TextButton(onClick = { repo.prefs.edit { putLong("dbSetAsideAt", 0) } }) { Text("Hide") }
+                        }
+                    }
+                }
+            }
             item { ShortcutTiles(nav) }
             if (pending.isNotEmpty()) item {
                 Card(

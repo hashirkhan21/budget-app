@@ -69,10 +69,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         if (repo.prefs.now.sheetUrl.isBlank()) return Result.success()
         return try {
             val r = SyncEngine(repo).sync()
-            val msg = buildString {
-                append("Synced. Sent ${r.pushed} change${if (r.pushed == 1) "" else "s"}")
-                if (r.imported > 0) append(", ${r.imported} new from email")
-            }
+            val msg = r.message()
             repo.prefs.edit {
                 putLong("lastSyncAt", System.currentTimeMillis())
                 putString("lastSyncMessage", msg)

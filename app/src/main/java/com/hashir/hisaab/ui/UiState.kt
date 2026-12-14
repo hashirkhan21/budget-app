@@ -38,6 +38,16 @@ class UiState(private val scope: CoroutineScope) {
             if (r == SnackbarResult.ActionPerformed) undo()
         }
     }
+
+    /** Does [act], shows [message] with Undo for a few seconds, and runs [undo] if it's pressed. */
+    fun withUndo(message: String, act: suspend () -> Unit, undo: suspend () -> Unit) {
+        scope.launch {
+            act()
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (r == SnackbarResult.ActionPerformed) undo()
+        }
+    }
 }
 
 val LocalUi = staticCompositionLocalOf<UiState> { error("No UiState") }

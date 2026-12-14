@@ -92,7 +92,10 @@ class Backup(private val repo: Repo) {
      * Replaces what's in the app with the backup. Payments the Sheet has that are newer than the
      * backup are added afterwards from the Transactions tab, so nothing synced since is missed.
      */
-    suspend fun restore(f: Fetched): Int {
+    /** [problem] says why payments synced after the backup couldn't be added, or is null when everything came back. */
+    data class Restored(val count: Int, val problem: String?)
+
+    suspend fun restore(f: Fetched): Restored {
         require(!f.isEmpty) { "The Sheet has no backup yet" }
         val db = repo.db
         val b = db.backup()
@@ -128,10 +131,12 @@ class Backup(private val repo: Repo) {
         repo.ensureAccounts()
         repo.upgradeDefaults()
         var n = txns.size
-        n += try { SyncEngine(repo).restore() } catch (e: Exception) { 0 }
+        var problem: String? = null
+        try { n += SyncEngine(repo).restore() } catch (e: Exception) { problem = e.message ?: e.javaClass.simpleName }
         repo.rescheduleAll()
         HisaabWidget.refresh(ctx)
-        return n
+        repo.prefs.edit { putLong("dbSetAsideAt", 0); putLong("resetAt", 0) }
+        return Restored(n, problem)
     }
 }
 

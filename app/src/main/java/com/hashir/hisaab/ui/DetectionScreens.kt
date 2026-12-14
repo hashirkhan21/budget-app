@@ -96,6 +96,7 @@ import com.hashir.hisaab.data.CategoryGroup
 import com.hashir.hisaab.data.Money
 import com.hashir.hisaab.data.Prefs
 import com.hashir.hisaab.data.Recurring
+import com.hashir.hisaab.data.Txn
 import com.hashir.hisaab.data.TxnType
 import com.hashir.hisaab.detect.Detector
 import com.hashir.hisaab.detect.ListenerHealth
@@ -128,6 +129,8 @@ fun DetectionScreen(nav: NavHostController) {
     }
     var watchPkg by remember { mutableStateOf<String?>(null) }
     var showRaw by rememberSaveable { mutableStateOf(false) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
+    val ui = LocalUi.current
 
     Scaffold(topBar = { BackBar("Find payments", { nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
@@ -256,8 +259,8 @@ fun DetectionScreen(nav: NavHostController) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SectionTitle("What was read (last 30 days)", Modifier.weight(1f))
-                    if (log.isNotEmpty()) TextButton(onClick = { scope.launch { repo.db.detection().clear() } },
-                        modifier = Modifier.padding(end = 8.dp)) { Text("Clear") }
+                    if (log.isNotEmpty()) TextButton(onClick = { confirmDeleteAll = true },
+                        modifier = Modifier.padding(end = 8.dp)) { Text("Delete all") }
                 }
             }
             if (log.isEmpty()) item {
@@ -268,20 +271,27 @@ fun DetectionScreen(nav: NavHostController) {
                 val watched = prefs.watchedApps.containsKey(e.sender)
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("${prefs.watchedApps[e.sender] ?: e.sender} · ${Fmt.dayTime(ctx, e.at)}",
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${prefs.watchedApps[e.sender] ?: e.sender} · ${Fmt.dayTime(ctx, e.at)}", Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            IconButton(onClick = {
+                                ui.withUndo("Deleted from What was read", { repo.db.detection().hide(e.id) }, { repo.db.detection().unhide(e.id) })
+                            }) { Icon(Icons.Filled.Delete, "Delete this entry") }
+                        }
                         Text(e.text, style = MaterialTheme.typography.bodySmall, maxLines = 6)
                         Text(
                             when {
                                 e.parsedAmount != null && e.txnId != null ->
                                     "Added: ${if (e.parsedType == TxnType.INCOME) "received" else "spent"} ${Money.fmt(e.parsedAmount, prefs.currency)}"
                                 e.parsedAmount != null -> "Recognised, but it matched one already in the app"
+                                e.source == "EMAIL" -> "Bank email the app couldn't read. Add it if it's a payment"
+                                e.source == "SMS" -> "Not recognised as a payment"
                                 !watched -> "Not from a listed app"
                                 else -> "Not recognised as a payment"
                             },
                             style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
                         )
-                        Row {
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick = {
                                 val cm = ctx.getSystemService(ClipboardManager::class.java)
                                 cm.setPrimaryClip(ClipData.newPlainText("message", Detector.mask(e.text)))
@@ -289,6 +299,21 @@ fun DetectionScreen(nav: NavHostController) {
                             }) { Text("Copy") }
                             TextButton(onClick = { test = e.text }) { Text("Test it") }
                             if (!watched && e.source == "NOTIFICATION") TextButton(onClick = { watchPkg = e.sender }) { Text("Read this app") }
+                            if (e.txnId == null && (e.parsedAmount == null || e.source == "EMAIL")) TextButton(onClick = {
+                                // Opens the editor filled in from this message, for one the app couldn't read itself.
+                                val p = TxnParser.parse(e.text)
+                                ui.openTxn(
+                                    Txn(
+                                        amount = e.parsedAmount ?: p?.amount ?: 0L,
+                                        type = if ((e.parsedType ?: p?.let { if (it.isIncome) TxnType.INCOME else null }) == TxnType.INCOME) TxnType.INCOME else TxnType.EXPENSE,
+                                        account = prefs.watchedApps[e.sender] ?: prefs.accounts.firstOrNull { it.equals(e.sender, true) }
+                                            ?: prefs.accounts.firstOrNull() ?: "Cash",
+                                        merchant = p?.merchant ?: "",
+                                        timestamp = e.at,
+                                    ),
+                                    true,
+                                )
+                            }) { Text("Add as payment") }
                         }
                     }
                 }
@@ -296,6 +321,23 @@ fun DetectionScreen(nav: NavHostController) {
             item { Spacer(Modifier.height(32.dp)) }
         }
     }
+
+    if (confirmDeleteAll) AlertDialog(
+        onDismissRequest = { confirmDeleteAll = false },
+        title = { Text("Delete all ${log.size} entries?") },
+        text = { Text("This empties the What was read list. Payments already added stay, and these messages won't be read again.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmDeleteAll = false
+                scope.launch {
+                    val ids = repo.db.detection().visibleIds()
+                    ui.withUndo("Deleted ${ids.size} entr${if (ids.size == 1) "y" else "ies"}",
+                        { repo.db.detection().hideAll() }, { repo.db.detection().unhideAll(ids) })
+                }
+            }) { Text("Delete all") }
+        },
+        dismissButton = { TextButton(onClick = { confirmDeleteAll = false }) { Text("Cancel") } },
+    )
 
     watchPkg?.let { pkg ->
         AlertDialog(
@@ -307,6 +349,12 @@ fun DetectionScreen(nav: NavHostController) {
                     prefs.accounts.forEach { a ->
                         TextButton(onClick = {
                             repo.prefs.setWatchedApps(prefs.watchedApps + (pkg to a)); watchPkg = null
+                            // The alerts that made you add this app are read again now, for you to confirm.
+                            val waiting = log.filter { it.sender == pkg && it.txnId == null }
+                            scope.launch {
+                                val n = waiting.count { Detector.reprocess(it, a) }
+                                if (n > 0) Toast.makeText(ctx, "$n payment${if (n == 1) "" else "s"} from this app added to Inbox", Toast.LENGTH_SHORT).show()
+                            }
                         }) { Text(a) }
                     }
                 }

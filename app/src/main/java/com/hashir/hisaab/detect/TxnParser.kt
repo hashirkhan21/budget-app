@@ -105,20 +105,45 @@ object TxnParser {
         return Parsed(amount, isIncome, merchant(text, isIncome))
     }
 
+    /** Words just before an amount that mean it's a balance or limit, not the payment. Whole words only, so "Iqbal" and "Global" are fine. */
+    private val balanceBefore = Regex(
+        "\\b(?:bal|balance|avl|avail|available|limit|lmt|closing|outstanding)\\b[^0-9]{0,14}$", opt
+    )
+
+    /** Words just before an amount that mean it's a fee or tax on the payment, not the payment itself. */
+    private val feeBefore = Regex("\\b(?:fee|fees|charges?|tax|fed|wht|commission)\\b[^0-9]{0,10}$", opt)
+
+    /** Words before a number that make it a reference, account or card number rather than money. */
+    private val idBefore = Regex("\\b(?:tid|txn|trx|ref|reference|id|no|number|a/c|acct|account|card|stan|rrn|cnic|mobile|ph)\\b[^0-9]{0,6}$|[*x•]$", opt)
+
+    /**
+     * Picks the payment amount. "Rs 500" is trusted over "500 Rs", because a reference number on the line
+     * before can sit right next to "Rs" once lines are joined. Balances are skipped, and a fee is only
+     * used when nothing else is there.
+     */
+    private val prefixRe = Regex("\\b(?:rs|pkr)\\.?\\s*:?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)", opt)
+    private val suffixRe = Regex("\\b([0-9][0-9,]*(?:\\.[0-9]{1,2})?)\\s*(?:rs|pkr)\\b", opt)
+
     private fun findAmount(text: String): Long? {
-        for (m in amountRe.findAll(text)) {
-            val before = text.substring(maxOf(0, m.range.first - 22), m.range.first).lowercase()
-            if ("bal" in before || "limit" in before || "available" in before || "avl" in before) continue
-            val num = (m.groups[1]?.value ?: m.groups[2]?.value ?: continue).replace(",", "")
-            return com.hashir.hisaab.data.Money.parse(num) ?: continue
+        var fee: Long? = null
+        for ((re, prefixed) in listOf(prefixRe to true, suffixRe to false)) {
+            for (m in re.findAll(text)) {
+                val before = text.substring(maxOf(0, m.range.first - 24), m.range.first)
+                if (balanceBefore.containsMatchIn(before)) continue
+                if (!prefixed && idBefore.containsMatchIn(before)) continue
+                val v = com.hashir.hisaab.data.Money.parse(m.groupValues[1].replace(",", "")) ?: continue
+                if (v <= 0) continue
+                if (feeBefore.containsMatchIn(before)) { if (fee == null) fee = v; continue }
+                return v
+            }
         }
-        return null
+        return fee
     }
 
     private fun findBareAmount(text: String): Long? {
         for (m in bareAmountRe.findAll(text)) {
-            val before = text.substring(maxOf(0, m.range.first - 22), m.range.first).lowercase()
-            if ("bal" in before || "limit" in before || "available" in before) continue
+            val before = text.substring(maxOf(0, m.range.first - 24), m.range.first)
+            if (balanceBefore.containsMatchIn(before)) continue
             val v = com.hashir.hisaab.data.Money.parse(m.groupValues[1]) ?: continue
             if (v > 0) return v
         }

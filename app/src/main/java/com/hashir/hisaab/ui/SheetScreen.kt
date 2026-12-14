@@ -169,8 +169,7 @@ fun SheetSetupScreen(nav: NavHostController) {
                     scope.launch {
                         status = try {
                             val r = withContext(Dispatchers.IO) { SyncEngine(repo).sync() }
-                            val msg = "Synced. Sent ${r.pushed} change${if (r.pushed == 1) "" else "s"}" +
-                                if (r.imported > 0) ", ${r.imported} new from email" else ""
+                            val msg = r.message()
                             repo.prefs.edit { putLong("lastSyncAt", System.currentTimeMillis()); putString("lastSyncMessage", msg) }
                             msg
                         } catch (e: Exception) { "Didn't work: ${e.message ?: e.javaClass.simpleName}" }
@@ -194,6 +193,10 @@ fun SheetSetupScreen(nav: NavHostController) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (prefs.backupProblem.isNotBlank()) Text("Last automatic backup didn't work: ${friendlyBackupError(prefs.backupProblem)}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (prefs.autoBackup && maxOf(prefs.resetAt, prefs.dbSetAsideAt) > prefs.lastBackupAt)
+                Text("Automatic backup is waiting, so the full backup in your Sheet isn't replaced by this emptier app. " +
+                    "Tap Back up now when you want this phone's data to become the backup.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             Button(enabled = !busy && url.isNotBlank(), onClick = {
                 saveFields(); busy = true; status = "Backing up…"
                 scope.launch {
@@ -253,9 +256,11 @@ fun SheetSetupScreen(nav: NavHostController) {
                     found = null; busy = true; status = "Restoring…"
                     scope.launch {
                         status = try {
-                            val n = withContext(Dispatchers.IO) { Backup(repo).restore(f) }
+                            val r = withContext(Dispatchers.IO) { Backup(repo).restore(f) }
                             Workers.schedule(ctx)
-                            "Restored. $n payments and everything else are back."
+                            if (r.problem == null) "Restored. ${r.count} payments and everything else are back."
+                            else "Restored the backup (${r.count} payments), but payments synced after it couldn't be added: " +
+                                "${friendlyBackupError(r.problem)}. Tap Payments only to try again."
                         } catch (e: Exception) { "Didn't work: ${e.message ?: e.javaClass.simpleName}" }
                         busy = false
                     }

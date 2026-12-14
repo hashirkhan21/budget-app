@@ -6,6 +6,7 @@ import com.hashir.hisaab.reminders.Notifier
 import com.hashir.hisaab.widget.HisaabWidget
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 
 class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
 
@@ -204,6 +205,16 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         amount: Long, isIncome: Boolean, merchant: String, account: String,
         source: String, at: Long, rawText: String, id: String? = null,
         forcePending: Boolean = false,
+    ): Txn? = detectLock.withLock {
+        addDetectedLocked(amount, isIncome, merchant, account, source, at, rawText, id, forcePending)
+    }
+
+    /** One detected payment at a time, so an SMS, a notification and an email for the same payment can't all pass the duplicate check together. */
+    private val detectLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun addDetectedLocked(
+        amount: Long, isIncome: Boolean, merchant: String, account: String,
+        source: String, at: Long, rawText: String, id: String?, forcePending: Boolean,
     ): Txn? {
         if (id != null && db.txns().get(id) != null) return null
         if (isDuplicate(amount, if (isIncome) TxnType.INCOME else TxnType.EXPENSE, account, source, at)) return null
@@ -321,6 +332,25 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         db.tasks().binned().first().forEach { deleteTaskForever(it) }
         db.reminders().binned().first().forEach { deleteReminderForever(it) }
         db.txns().binned().first().forEach { deleteTxnForever(it) }
+    }
+
+    /**
+     * Start from scratch: deletes payments (with the Recycle bin), tasks, reminders, goals and lent or
+     * borrowed money on this phone. Settings, accounts, categories with their budgets, monthly bills and
+     * learned payee categories stay. The Sheet isn't touched, and automatic backup waits until you
+     * tap Back up now, so the backup there stays as it was.
+     */
+    suspend fun resetData() {
+        val b = db.backup()
+        b.tasks().forEach { AlarmScheduler.cancelTask(context, it.id) }
+        b.reminders().forEach { AlarmScheduler.cancelReminder(context, it.id) }
+        db.withTransaction {
+            b.clearTxns(); b.clearTasks(); b.clearReminders(); b.clearGoals(); b.clearDebts()
+            // Hidden, not deleted, so messages already read aren't added again as new payments.
+            db.detection().hideAll()
+        }
+        prefs.edit { putLong("resetAt", System.currentTimeMillis()) }
+        HisaabWidget.refresh(context)
     }
 
     suspend fun rescheduleAll() {

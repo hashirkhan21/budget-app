@@ -59,10 +59,41 @@ class BankNotificationListener : NotificationListenerService() {
         if (account == null && !TxnParser.looksLikeMoney(full)) return
 
         ListenerHealth.lastSeenAt = System.currentTimeMillis()
+
+        // An inbox-style notification ("3 new alerts") lists one payment per line. Each line is read on
+        // its own, so newer lines aren't lost behind the first amount. When the same list is shown again
+        // with a line added, the lines already read have the same key and are skipped.
+        val lines = (n.extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) ?: emptyArray())
+            .map { it.toString().trim() }.filter { TxnParser.looksLikeMoney(it) }
+        if (lines.size >= 2) {
+            // A group summary whose payments also arrive as their own notifications adds nothing new.
+            if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0 && hasChildren(sbn)) return
+            val title = (n.extras?.getCharSequence(Notification.EXTRA_TITLE) ?: "").toString().trim()
+            val seen = mutableMapOf<String, Int>()
+            for (line in lines) {
+                val k = seen.getOrDefault(line, 0)
+                seen[line] = k + 1
+                val text = if (title.isNotEmpty()) "$title\n$line" else line
+                val key = "${sbn.key}|line|$line|$k"
+                scope.launch { Detector.handle(TxnSource.NOTIFICATION, pkg, account, text, sbn.postTime, key) }
+            }
+            return
+        }
+
+        // The app's own time for the alert stays the same when the same notification is shown again,
+        // and differs for a new payment, even one worded the same.
+        val key = "${sbn.key}|${if (n.`when` > 0) n.`when` else sbn.postTime}"
         scope.launch {
-            Detector.handle(TxnSource.NOTIFICATION, pkg, account, full, sbn.postTime)
+            Detector.handle(TxnSource.NOTIFICATION, pkg, account, full, sbn.postTime, key)
         }
     }
+
+    private fun hasChildren(sbn: StatusBarNotification): Boolean = try {
+        activeNotifications?.any {
+            it.packageName == sbn.packageName && it.groupKey == sbn.groupKey && it.key != sbn.key &&
+                (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0
+        } ?: false
+    } catch (_: Exception) { false }
 
     /** Matches an app whose package name contains an account name, like com.sadapay.app for SadaPay. */
     private fun accountByName(pkg: String, accounts: List<String>): String? {

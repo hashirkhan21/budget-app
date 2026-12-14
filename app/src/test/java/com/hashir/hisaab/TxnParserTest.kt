@@ -83,4 +83,16 @@ class TxnParserTest {
         assertFalse(p.isIncome)
         assertNull(TxnParser.parse("NayaPay\nRs. 999 Ali", fromWallet = false))
     }
+
+    // From the review: names and words that contain "bal" or "limit" are not balances.
+    @Test fun iqbalIsNotABalance() = received("Muhammad Iqbal sent you Rs 5,000", 5000.0)
+    @Test fun globalMartIsNotABalance() = spent("Paid at GLOBAL MART Rs 1,500", 1500.0)
+    @Test fun unlimitedIsNotALimit() = spent("You paid Rs 999 for the Unlimited bundle", 999.0)
+
+    // From the review: the number before "Rs" on the line above isn't the amount.
+    @Test fun tidBeforeAmount() = spent("TID 4829103\nRs 500 sent to Ali", 500.0)
+    @Test fun accountBeforeAmount() = spent("A/C ****1234\nPKR 5,000 debited via Raast", 5000.0)
+    @Test fun feeBeforeTransfer() = spent("Fee Rs 25 charged on your transfer of Rs 5,000 to Ali", 5000.0)
+    @Test fun amountAfterNumberedReference() = spent("Ref 778812 PKR 1,250.50 paid to KE", 1250.5)
+    @Test fun balanceAfterAmountStillIgnored() = spent("Rs. 800 paid to Careem. Bal Rs. 12,000", 800.0)
 }

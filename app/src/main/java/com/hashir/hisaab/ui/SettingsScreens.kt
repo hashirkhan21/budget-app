@@ -274,6 +274,9 @@ fun SettingsScreen(nav: NavHostController) {
             item { SectionTitle("Reminders") }
             item { NavRow("Keep reminders on time on Xiaomi", "Autostart, battery saver and notification steps") { nav.navigate("battery") } }
 
+            item { SectionTitle("Start over") }
+            item { NavRow("Start from scratch", "Delete payments, tasks and reminders on this phone. Settings and your Sheet stay") { nav.navigate("reset") } }
+
             item {
                 Text(
                     "Hisaab ${BuildConfigShim.versionName(ctx)}. Your tasks and reminders stay on this phone. " +

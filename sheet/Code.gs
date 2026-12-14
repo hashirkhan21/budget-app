@@ -136,26 +136,47 @@ function restore() {
 // Each row is one record. Please don't edit this tab by hand.
 
 const BACKUP_SHEET = 'Backup';
+/** The backup before the last one, kept in case the newest one is ever wrong. */
+const BACKUP_PREVIOUS = 'Backup (previous)';
+/** Where a new backup is written first. It only becomes "Backup" once every row is in. */
+const BACKUP_SAVING = 'Backup (saving)';
 
 function saveBackup(rows, at) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(BACKUP_SHEET);
-  if (!sh) sh = ss.insertSheet(BACKUP_SHEET);
-  sh.clearContents();
-  const saved = new Date(Number(at) || Date.now());
-  const values = [['Table', 'Data (saved ' + Utilities.formatDate(saved, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') + ', do not edit)']];
-  rows.forEach(function (r) { values.push([String(r[0]), String(r[1])]); });
-  values.push(['saved-at', String(saved.getTime())]);
-  if (sh.getMaxRows() < values.length) sh.insertRowsAfter(sh.getMaxRows(), values.length - sh.getMaxRows());
-  sh.getRange(1, 1, values.length, 2).setNumberFormat('@').setValues(values);
-  sh.getRange(1, 1, 1, 2).setFontWeight('bold');
-  sh.setFrozenRows(1);
-  return { ok: true, saved: rows.length };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    // A half-written copy from a run that stopped part way is thrown away, never used.
+    const stale = ss.getSheetByName(BACKUP_SAVING);
+    if (stale) ss.deleteSheet(stale);
+    const sh = ss.insertSheet(BACKUP_SAVING);
+    const saved = new Date(Number(at) || Date.now());
+    const values = [['Table', 'Data (saved ' + Utilities.formatDate(saved, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') + ', do not edit)']];
+    rows.forEach(function (r) { values.push([String(r[0]), String(r[1])]); });
+    values.push(['saved-at', String(saved.getTime())]);
+    if (sh.getMaxRows() < values.length) sh.insertRowsAfter(sh.getMaxRows(), values.length - sh.getMaxRows());
+    sh.getRange(1, 1, values.length, 2).setNumberFormat('@').setValues(values);
+    sh.getRange(1, 1, 1, 2).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    SpreadsheetApp.flush();
+    // Only now, with the new copy complete, does the old one step aside.
+    const old = ss.getSheetByName(BACKUP_SHEET);
+    if (old) {
+      const prev = ss.getSheetByName(BACKUP_PREVIOUS);
+      if (prev) ss.deleteSheet(prev);
+      old.setName(BACKUP_PREVIOUS);
+    }
+    sh.setName(BACKUP_SHEET);
+    return { ok: true, saved: rows.length };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
-function readBackup() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(BACKUP_SHEET);
-  if (!sh) return { ok: true, at: 0, rows: [] };
+/** Reads a backup tab. Returns null when the tab is missing or wasn't written to the end. */
+function readBackupTab(name) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  if (!sh) return null;
   const data = sh.getDataRange().getValues();
   const rows = [];
   let at = 0;
@@ -165,7 +186,12 @@ function readBackup() {
     if (table === 'saved-at') { at = Number(data[i][1]) || 0; continue; }
     rows.push([table, String(data[i][1])]);
   }
+  if (!at) return null;
   return { ok: true, at: at, rows: rows };
+}
+
+function readBackup() {
+  return readBackupTab(BACKUP_SHEET) || readBackupTab(BACKUP_PREVIOUS) || { ok: true, at: 0, rows: [] };
 }
 
 // ---------- Emails waiting for the app ----------

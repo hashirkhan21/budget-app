@@ -234,6 +234,7 @@ private fun AppRoot(incoming: MutableState<Intent?>) {
                 composable("goals") { GoalsScreen(nav) }
                 composable("debts") { DebtsScreen(nav) }
                 composable("bin") { com.hashir.hisaab.ui.RecycleBinScreen(nav) }
+                composable("reset") { com.hashir.hisaab.ui.ResetScreen(nav) }
             }
         }
         Editors(ui)

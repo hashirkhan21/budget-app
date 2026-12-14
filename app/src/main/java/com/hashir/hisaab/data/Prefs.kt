@@ -45,6 +45,10 @@ class Prefs(context: Context) {
         val emailSourcesSent: String,
         /** Why the script didn't take the list, or empty. */
         val emailProblem: String,
+        /** When the app found its saved data locked for good and set it aside to start empty, or 0. */
+        val dbSetAsideAt: Long,
+        /** When Start from scratch last wiped the app's data, or 0. */
+        val resetAt: Long,
     )
 
     private val _state = MutableStateFlow(read())
@@ -78,6 +82,8 @@ class Prefs(context: Context) {
         emailSources = parseApps(sp.getString("emailSources", null) ?: DEFAULT_EMAIL_SOURCES),
         emailSourcesSent = sp.getString("emailSourcesSent", "") ?: "",
         emailProblem = sp.getString("emailProblem", "") ?: "",
+        dbSetAsideAt = sp.getLong("dbSetAsideAt", 0),
+        resetAt = sp.getLong("resetAt", 0),
     )
 
     fun edit(block: SharedPreferences.Editor.() -> Unit) {

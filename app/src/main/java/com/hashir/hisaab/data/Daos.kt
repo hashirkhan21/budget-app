@@ -279,8 +279,28 @@ interface ReminderDao {
 
 @Dao
 interface DetectionDao {
-    @Query("SELECT * FROM detection_log ORDER BY at DESC LIMIT 200")
+    @Query("SELECT * FROM detection_log WHERE hidden = 0 ORDER BY at DESC LIMIT 200")
     fun recent(): Flow<List<DetectionEntry>>
+
+    /** Takes one entry off the list. Its record stays, so the same message isn't read again. */
+    @Query("UPDATE detection_log SET hidden = 1 WHERE id = :id")
+    suspend fun hide(id: Long)
+
+    @Query("UPDATE detection_log SET hidden = 0 WHERE id = :id")
+    suspend fun unhide(id: Long)
+
+    /** Empties the list. The records stay, so nothing already read comes back as a new payment. */
+    @Query("UPDATE detection_log SET hidden = 1 WHERE hidden = 0")
+    suspend fun hideAll(): Int
+
+    @Query("UPDATE detection_log SET hidden = 0 WHERE hidden = 1 AND id IN (:ids)")
+    suspend fun unhideAll(ids: List<Long>)
+
+    @Query("SELECT id FROM detection_log WHERE hidden = 0")
+    suspend fun visibleIds(): List<Long>
+
+    @Query("UPDATE detection_log SET txnId = :txnId, parsedAmount = :amount, parsedType = :type WHERE id = :id")
+    suspend fun linkTxn(id: Long, txnId: String, amount: Long, type: String)
 
     @Query("SELECT COUNT(*) FROM detection_log WHERE hash = :hash AND at > :since")
     suspend fun seen(hash: String, since: Long): Int

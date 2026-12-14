@@ -157,6 +157,8 @@ data class DetectionEntry(
     val parsedAmount: Long? = null,
     val parsedType: String? = null,
     val txnId: String? = null,
+    /** Deleted from the What was read list. The row stays a while so the same message isn't read again. */
+    @ColumnInfo(defaultValue = "0") val hidden: Boolean = false,
 )
 
 /** The category you last picked for a payee, so the next payment to them is filled in for you. */
