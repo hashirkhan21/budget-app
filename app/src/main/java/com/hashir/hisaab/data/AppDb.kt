@@ -13,7 +13,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         Txn::class, Category::class, Recurring::class, TaskItem::class, Reminder::class, DetectionEntry::class,
         MerchantRule::class, Goal::class, Debt::class, CategoryGroup::class, Account::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
@@ -53,7 +53,7 @@ abstract class AppDb : RoomDatabase() {
             }
             return Room.databaseBuilder(ctx, AppDb::class.java, NAME)
                 .openHelperFactory(SupportOpenHelperFactory(key))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
         }
     }
@@ -92,6 +92,57 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `accounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `opening` REAL NOT NULL, `sortOrder` INTEGER NOT NULL)")
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_accounts_name` ON `accounts` (`name`)")
+    }
+}
+
+/**
+ * Version 5 keeps money in paisa (whole numbers) instead of rupees with decimals, so totals add up
+ * exactly. SQLite can't change a column's type, so each table with money in it is copied into a new
+ * table with the amounts times 100, rounded, and the old one is dropped. Nothing else changes.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    private fun rebuild(db: SupportSQLiteDatabase, table: String, create: String, columns: List<String>, money: Set<String>, indices: List<String>) {
+        db.execSQL(create.replace("`$table`", "`${table}_new`"))
+        val select = columns.joinToString(", ") { c ->
+            if (c in money) "CAST(ROUND(`$c` * 100) AS INTEGER)" else "`$c`"
+        }
+        db.execSQL("INSERT INTO `${table}_new` (${columns.joinToString(", ") { "`$it`" }}) SELECT $select FROM `$table`")
+        db.execSQL("DROP TABLE `$table`")
+        db.execSQL("ALTER TABLE `${table}_new` RENAME TO `$table`")
+        indices.forEach { db.execSQL(it) }
+    }
+
+    override fun migrate(db: SupportSQLiteDatabase) {
+        rebuild(db, "transactions",
+            "CREATE TABLE IF NOT EXISTS `transactions` (`id` TEXT NOT NULL, `amount` INTEGER NOT NULL, `type` TEXT NOT NULL, `categoryId` INTEGER, `account` TEXT NOT NULL, `note` TEXT NOT NULL, `merchant` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `status` TEXT NOT NULL, `source` TEXT NOT NULL, `dirty` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `toAccount` TEXT NOT NULL DEFAULT '', `deletedAt` INTEGER, PRIMARY KEY(`id`))",
+            listOf("id", "amount", "type", "categoryId", "account", "note", "merchant", "timestamp", "status", "source", "dirty", "deleted", "updatedAt", "toAccount", "deletedAt"),
+            setOf("amount"),
+            listOf(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_timestamp` ON `transactions` (`timestamp`)",
+                "CREATE INDEX IF NOT EXISTS `index_transactions_status` ON `transactions` (`status`)",
+                "CREATE INDEX IF NOT EXISTS `index_transactions_dirty` ON `transactions` (`dirty`)",
+            ))
+        rebuild(db, "categories",
+            "CREATE TABLE IF NOT EXISTS `categories` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT NOT NULL, `color` INTEGER NOT NULL, `budget` INTEGER NOT NULL, `isIncome` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `groupId` INTEGER)",
+            listOf("id", "name", "emoji", "color", "budget", "isIncome", "sortOrder", "groupId"), setOf("budget"), emptyList())
+        rebuild(db, "recurring",
+            "CREATE TABLE IF NOT EXISTS `recurring` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `type` TEXT NOT NULL, `categoryId` INTEGER, `account` TEXT NOT NULL, `dayOfMonth` INTEGER NOT NULL, `remindDaysBefore` INTEGER NOT NULL, `autoAdd` INTEGER NOT NULL, `lastAddedMonth` INTEGER NOT NULL, `lastRemindedMonth` INTEGER NOT NULL, `active` INTEGER NOT NULL)",
+            listOf("id", "name", "amount", "type", "categoryId", "account", "dayOfMonth", "remindDaysBefore", "autoAdd", "lastAddedMonth", "lastRemindedMonth", "active"),
+            setOf("amount"), emptyList())
+        rebuild(db, "detection_log",
+            "CREATE TABLE IF NOT EXISTS `detection_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `source` TEXT NOT NULL, `sender` TEXT NOT NULL, `text` TEXT NOT NULL, `at` INTEGER NOT NULL, `hash` TEXT NOT NULL, `parsedAmount` INTEGER, `parsedType` TEXT, `txnId` TEXT)",
+            listOf("id", "source", "sender", "text", "at", "hash", "parsedAmount", "parsedType", "txnId"), setOf("parsedAmount"),
+            listOf("CREATE INDEX IF NOT EXISTS `index_detection_log_hash` ON `detection_log` (`hash`)"))
+        rebuild(db, "goals",
+            "CREATE TABLE IF NOT EXISTS `goals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT NOT NULL, `target` INTEGER NOT NULL, `saved` INTEGER NOT NULL, `targetDate` INTEGER, `createdAt` INTEGER NOT NULL, `done` INTEGER NOT NULL)",
+            listOf("id", "name", "emoji", "target", "saved", "targetDate", "createdAt", "done"), setOf("target", "saved"), emptyList())
+        rebuild(db, "debts",
+            "CREATE TABLE IF NOT EXISTS `debts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `person` TEXT NOT NULL, `original` INTEGER NOT NULL, `remaining` INTEGER NOT NULL, `theyOweMe` INTEGER NOT NULL, `note` TEXT NOT NULL, `dueAt` INTEGER, `createdAt` INTEGER NOT NULL, `settled` INTEGER NOT NULL)",
+            listOf("id", "person", "original", "remaining", "theyOweMe", "note", "dueAt", "createdAt", "settled"), setOf("original", "remaining"), emptyList())
+        rebuild(db, "accounts",
+            "CREATE TABLE IF NOT EXISTS `accounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `opening` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL)",
+            listOf("id", "name", "opening", "sortOrder"), setOf("opening"),
+            listOf("CREATE UNIQUE INDEX IF NOT EXISTS `index_accounts_name` ON `accounts` (`name`)"))
     }
 }
 

@@ -118,15 +118,15 @@ fun ReportsScreen(nav: NavHostController) {
     val spentNow = thisM.sumOf { it.amount }
     val daysGone = ((System.currentTimeMillis() - now.start) / 86_400_000L + 1).coerceAtLeast(1)
     val daysAll = ((now.end - now.start) / 86_400_000L).coerceAtLeast(1)
-    val forecast = spentNow / daysGone * daysAll
+    val forecast = spentNow * daysAll / daysGone
     // The same budget Home shows: with rollover on, last month's leftover is included.
     val budget = Budgets.total(cats, Budgets.carry(cats, txns.filter { it.timestamp >= prev.start && it.timestamp < prev.end }, prefs.rollover))
-    val avgSpend = monthly.dropLast(1).map { it.second }.filter { it > 0 }.average().takeIf { !it.isNaN() }
+    val avgSpend = monthly.dropLast(1).map { it.second }.filter { it > 0 }.average().takeIf { !it.isNaN() }?.let { Math.round(it) }
 
     val a = thisM.groupBy { it.categoryId }.mapValues { e -> e.value.sumOf { it.amount } }
     val b = lastM.groupBy { it.categoryId }.mapValues { e -> e.value.sumOf { it.amount } }
-    val changes = (a.keys + b.keys).map { id -> id to ((a[id] ?: 0.0) - (b[id] ?: 0.0)) }
-        .filter { kotlin.math.abs(it.second) > 0.0 }.sortedByDescending { kotlin.math.abs(it.second) }.take(6)
+    val changes = (a.keys + b.keys).map { id -> id to ((a[id] ?: 0L) - (b[id] ?: 0L)) }
+        .filter { it.second != 0L }.sortedByDescending { kotlin.math.abs(it.second) }.take(6)
 
     Scaffold(topBar = { BackBar("Reports", { nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
@@ -160,7 +160,7 @@ fun ReportsScreen(nav: NavHostController) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(c?.name ?: "No category")
-                        Text("${Money.fmt(a[id] ?: 0.0, cur)} now, ${Money.fmt(b[id] ?: 0.0, cur)} last month",
+                        Text("${Money.fmt(a[id] ?: 0L, cur)} now, ${Money.fmt(b[id] ?: 0L, cur)} last month",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text((if (diff > 0) "+" else "") + Money.fmt(diff, cur),
@@ -173,8 +173,8 @@ fun ReportsScreen(nav: NavHostController) {
 }
 
 @Composable
-private fun MonthBars(rows: List<Triple<String, Double, Double>>, cur: String) {
-    val max = rows.maxOfOrNull { maxOf(it.second, it.third) }?.takeIf { it > 0 } ?: 1.0
+private fun MonthBars(rows: List<Triple<String, Long, Long>>, cur: String) {
+    val max = rows.maxOfOrNull { maxOf(it.second, it.third) }?.takeIf { it > 0 } ?: 1L
     val spend = MaterialTheme.colorScheme.primary
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Column(Modifier.padding(16.dp)) {
@@ -187,8 +187,8 @@ private fun MonthBars(rows: List<Triple<String, Double, Double>>, cur: String) {
                 val slot = size.width / rows.size
                 val w = slot * 0.3f
                 rows.forEachIndexed { i, r ->
-                    val hs = (r.second / max).toFloat() * size.height
-                    val hi = (r.third / max).toFloat() * size.height
+                    val hs = (r.second.toFloat() / max) * size.height
+                    val hi = (r.third.toFloat() / max) * size.height
                     val x = i * slot + slot * 0.18f
                     if (hs > 0) drawRoundRect(spend, Offset(x, size.height - hs), Size(w, hs), CornerRadius(w / 4, w / 4))
                     if (hi > 0) drawRoundRect(IncomeGreen, Offset(x + w + 2f, size.height - hi), Size(w, hi), CornerRadius(w / 4, w / 4))
@@ -219,7 +219,7 @@ fun GoalsScreen(nav: NavHostController) {
     Scaffold(
         topBar = { BackBar("Savings goals", { nav.popBackStack() }) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { editing = Goal(name = "", target = 0.0) }) { Icon(Icons.Filled.Add, "New goal") }
+            FloatingActionButton(onClick = { editing = Goal(name = "", target = 0L) }) { Icon(Icons.Filled.Add, "New goal") }
         },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
@@ -227,7 +227,7 @@ fun GoalsScreen(nav: NavHostController) {
                 EmptyState("🎯", "No goals yet", "Saving for a phone, a trip or an emergency fund? Add a goal and put money towards it.")
             }
             items(goals, key = { it.id }) { g ->
-                val frac = if (g.target > 0) (g.saved / g.target).toFloat() else 0f
+                val frac = if (g.target > 0) (g.saved.toFloat() / g.target) else 0f
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clickable { editing = g }) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -267,7 +267,7 @@ fun GoalsScreen(nav: NavHostController) {
     adding?.let { g ->
         AmountDialog("Add to ${g.name}", "Use a minus amount to take money out.", allowNegative = true, onDismiss = { adding = null }) { v ->
             scope.launch {
-                val saved = (g.saved + v).coerceAtLeast(0.0)
+                val saved = (g.saved + v).coerceAtLeast(0L)
                 repo.db.goals().upsert(g.copy(saved = saved, done = saved >= g.target))
             }
         }
@@ -316,9 +316,9 @@ private fun GoalDialog(g: Goal, cur: String, onDismiss: () -> Unit, onSave: (Goa
         confirmButton = {
             val t = Money.parse(target)
             TextButton(enabled = name.isNotBlank() && t != null && t > 0, onClick = {
-                val s = Money.parse(saved) ?: 0.0
-                onSave(g.copy(name = name.trim(), emoji = emoji.ifBlank { "🎯" }, target = t ?: 0.0, saved = s,
-                    targetDate = date, done = s >= (t ?: 0.0)))
+                val s = Money.parse(saved) ?: 0L
+                onSave(g.copy(name = name.trim(), emoji = emoji.ifBlank { "🎯" }, target = t ?: 0L, saved = s,
+                    targetDate = date, done = s >= (t ?: 0L)))
                 onDismiss()
             }) { Text("Save") }
         },
@@ -327,7 +327,7 @@ private fun GoalDialog(g: Goal, cur: String, onDismiss: () -> Unit, onSave: (Goa
 }
 
 @Composable
-private fun AmountDialog(title: String, hint: String?, allowNegative: Boolean = false, initial: String = "", onDismiss: () -> Unit, onSave: (Double) -> Unit) {
+private fun AmountDialog(title: String, hint: String?, allowNegative: Boolean = false, initial: String = "", onDismiss: () -> Unit, onSave: (Long) -> Unit) {
     var v by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -364,7 +364,7 @@ fun DebtsScreen(nav: NavHostController) {
     Scaffold(
         topBar = { BackBar("Lent and borrowed", { nav.popBackStack() }) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { editing = Debt(person = "", original = 0.0, remaining = 0.0, theyOweMe = true) }) {
+            FloatingActionButton(onClick = { editing = Debt(person = "", original = 0L, remaining = 0L, theyOweMe = true) }) {
                 Icon(Icons.Filled.Add, "Add")
             }
         },
@@ -406,8 +406,8 @@ fun DebtsScreen(nav: NavHostController) {
             onDismiss = { paying = null },
         ) { v ->
             scope.launch {
-                val left = (d.remaining - v).coerceAtLeast(0.0)
-                repo.db.debts().upsert(d.copy(remaining = left, settled = left <= 0.0))
+                val left = (d.remaining - v).coerceAtLeast(0L)
+                repo.db.debts().upsert(d.copy(remaining = left, settled = left <= 0L))
             }
         }
     }
@@ -476,7 +476,7 @@ private fun DebtDialog(d: Debt, cur: String, onDismiss: () -> Unit, onSave: (Deb
         confirmButton = {
             val v = Money.parse(amount)
             TextButton(enabled = person.isNotBlank() && v != null && v > 0, onClick = {
-                val amt = v ?: 0.0
+                val amt = v ?: 0L
                 onSave(d.copy(person = person.trim(), theyOweMe = theyOweMe, note = note.trim(), dueAt = due,
                     remaining = amt, original = if (d.id == 0L) amt else maxOf(d.original, amt), settled = false))
                 onDismiss()

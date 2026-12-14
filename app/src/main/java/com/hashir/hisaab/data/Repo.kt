@@ -23,7 +23,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         val dao = db.accounts()
         if (dao.count() == 0) {
             val p = prefs.now
-            dao.insertAll(p.accounts.mapIndexed { i, a -> Account(name = a, opening = p.openingBalances[a] ?: 0.0, sortOrder = i) })
+            dao.insertAll(p.accounts.mapIndexed { i, a -> Account(name = a, opening = p.openingBalances[a] ?: 0L, sortOrder = i) })
         }
         accountsToPrefs()
     }
@@ -75,7 +75,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         writeAccounts(listOf(a) + list.filter { it.name != name })
     }
 
-    suspend fun setOpening(name: String, amount: Double) {
+    suspend fun setOpening(name: String, amount: Long) {
         writeAccounts(db.accounts().allOnce().map { if (it.name == name) it.copy(opening = amount) else it })
     }
 
@@ -176,22 +176,22 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         val p = Periods.period(0, prefs.now.startOfMonthDay)
         if (t.timestamp !in p.start until p.end) return
         val prev = Periods.period(-1, prefs.now.startOfMonthDay)
-        val carried = Budgets.carry(cats, db.txns().confirmedBetweenOnce(prev.start, prev.end), prefs.now.rollover)[catId] ?: 0.0
-        val cat = cat0.copy(budget = (cat0.budget + carried).coerceAtLeast(0.0))
+        val carried = Budgets.carry(cats, db.txns().confirmedBetweenOnce(prev.start, prev.end), prefs.now.rollover)[catId] ?: 0L
+        val cat = cat0.copy(budget = (cat0.budget + carried).coerceAtLeast(0L))
         if (cat.budget <= 0) return
         val spent = db.txns().confirmedBetweenOnce(p.start, p.end)
             .filter { it.type == TxnType.EXPENSE && it.categoryId == catId }
             .sumOf { it.amount }
         val previous = spent - t.amount +
             (if (before != null && before.status == TxnStatus.CONFIRMED && !before.deleted &&
-                before.categoryId == catId && before.type == TxnType.EXPENSE) before.amount else 0.0)
+                before.categoryId == catId && before.type == TxnType.EXPENSE) before.amount else 0L)
         val cur = prefs.now.currency
         when {
             previous < cat.budget && spent >= cat.budget ->
                 Notifier.budgetAlert(context, catId, "${cat.emoji} ${cat.name} is over budget",
                     "You've spent ${Money.fmt(spent, cur)} of ${Money.fmt(cat.budget, cur)} this month.")
-            previous < cat.budget * 0.8 && spent >= cat.budget * 0.8 ->
-                Notifier.budgetAlert(context, catId, "${cat.emoji} ${cat.name} is at ${(spent * 100 / cat.budget).toInt()}%",
+            previous * 5 < cat.budget * 4 && spent * 5 >= cat.budget * 4 ->
+                Notifier.budgetAlert(context, catId, "${cat.emoji} ${cat.name} is at ${spent * 100 / cat.budget}%",
                     "${Money.fmt(cat.budget - spent, cur)} left of ${Money.fmt(cat.budget, cur)} this month.")
         }
     }
@@ -201,7 +201,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
      * or null when it looks like one that's already in the app.
      */
     suspend fun addDetected(
-        amount: Double, isIncome: Boolean, merchant: String, account: String,
+        amount: Long, isIncome: Boolean, merchant: String, account: String,
         source: String, at: Long, rawText: String, id: String? = null,
         forcePending: Boolean = false,
     ): Txn? {
@@ -229,7 +229,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         return t
     }
 
-    private suspend fun isDuplicate(amount: Double, type: String, account: String, source: String, at: Long): Boolean =
+    private suspend fun isDuplicate(amount: Long, type: String, account: String, source: String, at: Long): Boolean =
         Dedupe.isDuplicate(
             db.txns().findSimilarAll(amount, at - Dedupe.WIDE, at + Dedupe.WIDE),
             type, account, source, at,
@@ -339,15 +339,34 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
     }
 }
 
+/**
+ * Money is kept in paisa (Rs 250.50 is 25050), so totals add up exactly.
+ * The Sheet, backups and the screens still show rupees.
+ */
 object Money {
-    fun fmt(v: Double, currency: String): String {
-        val abs = kotlin.math.abs(v)
-        val s = if (abs % 1.0 == 0.0) String.format(java.util.Locale.US, "%,.0f", abs)
-        else String.format(java.util.Locale.US, "%,.2f", abs)
-        return (if (v < 0) "-" else "") + currency + " " + s
+    fun fromRupees(r: Double): Long = Math.round(r * 100)
+    fun toRupees(paisa: Long): Double = paisa / 100.0
+
+    fun fmt(paisa: Long, currency: String): String {
+        val abs = kotlin.math.abs(paisa)
+        val whole = String.format(java.util.Locale.US, "%,d", abs / 100)
+        val frac = abs % 100
+        val s = if (frac == 0L) whole else whole + "." + frac.toString().padStart(2, '0')
+        return (if (paisa < 0) "-" else "") + (if (currency.isEmpty()) s else "$currency $s")
     }
 
-    fun parse(s: String): Double? = s.replace(",", "").trim().toDoubleOrNull()
+    /** Reads "1,250.5" as 125050 paisa. Returns null if it isn't a number. */
+    fun parse(s: String): Long? = try {
+        java.math.BigDecimal(s.replace(",", "").trim()).movePointRight(2)
+            .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact()
+    } catch (_: Exception) { null }
+
+    /** The amount as you'd type it: "250" or "250.50". */
+    fun plain(paisa: Long): String {
+        val abs = kotlin.math.abs(paisa)
+        val s = if (abs % 100 == 0L) (abs / 100).toString() else (abs / 100).toString() + "." + (abs % 100).toString().padStart(2, '0')
+        return if (paisa < 0) "-$s" else s
+    }
 }
 
 /** Picks a likely category from words in the merchant name or message. */

@@ -129,7 +129,7 @@ fun HomeScreen(nav: NavHostController) {
     val spent = expenses.sumOf { it.amount }
     val income = txns.filter { it.type == TxnType.INCOME }.sumOf { it.amount }
     val carry = Budgets.carry(cats, prevTxns, prefs.rollover)
-    val cats2 = cats.map { c -> c.copy(budget = (c.budget + (carry[c.id] ?: 0.0)).coerceAtLeast(0.0)) }
+    val cats2 = cats.map { c -> c.copy(budget = (c.budget + (carry[c.id] ?: 0L)).coerceAtLeast(0L)) }
     val expenseCats = cats2.filter { !it.isIncome }
     val totalBudget = expenseCats.sumOf { it.budget }
     val balances = Budgets.balances(prefs.accounts, prefs.openingBalances, net, tIn)
@@ -150,7 +150,7 @@ fun HomeScreen(nav: NavHostController) {
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { ui.openTxn(Txn(amount = 0.0, account = prefs.accounts.firstOrNull() ?: "Cash"), true) },
+                onClick = { ui.openTxn(Txn(amount = 0L, account = prefs.accounts.firstOrNull() ?: "Cash"), true) },
                 icon = { Icon(Icons.Filled.Add, null) },
                 text = { Text("Add") },
             )
@@ -228,15 +228,15 @@ fun HomeScreen(nav: NavHostController) {
             if (expenses.isNotEmpty()) item { DailyChart(expenses, period.start, period.end, cur) }
 
             item { SectionTitle("Spending by category") }
-            val shown = expenseCats.filter { (byCat[it.id] ?: 0.0) > 0 || it.budget > 0 }
-                .sortedByDescending { byCat[it.id] ?: 0.0 }
+            val shown = expenseCats.filter { (byCat[it.id] ?: 0L) > 0 || it.budget > 0 }
+                .sortedByDescending { byCat[it.id] ?: 0L }
             if (shown.isEmpty()) item {
                 EmptyState("🧾", "Nothing spent yet", "Tap Add to record an expense, or set budgets in Settings.")
             }
             items(shown, key = { it.id }) { c ->
-                CategoryBudgetRow(c, byCat[c.id] ?: 0.0, cur, carry[c.id]) { nav.navigate("money?cat=${c.id}") }
+                CategoryBudgetRow(c, byCat[c.id] ?: 0L, cur, carry[c.id]) { nav.navigate("money?cat=${c.id}") }
             }
-            val uncategorized = byCat[null] ?: 0.0
+            val uncategorized = byCat[null] ?: 0L
             if (uncategorized > 0) item {
                 CategoryBudgetRow(Category(id = -2, name = "No category", emoji = "❔", color = 0xFFB0BEC5), uncategorized, cur) {}
             }
@@ -305,7 +305,7 @@ private fun ShortcutTiles(nav: NavHostController) {
 val WindowInsetsNone = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)
 
 @Composable
-private fun SummaryCard(spent: Double, income: Double, budget: Double, cur: String, start: Long, end: Long, isCurrent: Boolean) {
+private fun SummaryCard(spent: Long, income: Long, budget: Long, cur: String, start: Long, end: Long, isCurrent: Boolean) {
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -314,7 +314,7 @@ private fun SummaryCard(spent: Double, income: Double, budget: Double, cur: Stri
             Text("Spent", style = MaterialTheme.typography.labelLarge)
             Text(Money.fmt(spent, cur), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
             if (budget > 0) {
-                val frac = (spent / budget).toFloat()
+                val frac = spent.toFloat() / budget
                 Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
                     progress = { frac.coerceIn(0f, 1f) },
@@ -356,7 +356,7 @@ private fun SummaryCard(spent: Double, income: Double, budget: Double, cur: Stri
 @Composable
 private fun DailyChart(expenses: List<Txn>, start: Long, end: Long, cur: String) {
     val days = ((end - start) / 86_400_000L).toInt().coerceIn(1, 31)
-    val totals = DoubleArray(days)
+    val totals = LongArray(days)
     val cal = Calendar.getInstance()
     expenses.forEach { t ->
         cal.timeInMillis = start
@@ -368,7 +368,7 @@ private fun DailyChart(expenses: List<Txn>, start: Long, end: Long, cur: String)
         }
         totals[i] += t.amount
     }
-    val max = totals.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+    val max = totals.maxOrNull()?.takeIf { it > 0 } ?: 1L
     val todayIdx = ((System.currentTimeMillis() - start) / 86_400_000L).toInt()
     val bar = MaterialTheme.colorScheme.primary
     val faint = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
@@ -382,7 +382,7 @@ private fun DailyChart(expenses: List<Txn>, start: Long, end: Long, cur: String)
                 val slot = size.width / days
                 val w = slot * 0.65f
                 for (i in 0 until days) {
-                    val h = (totals[i] / max).toFloat() * size.height
+                    val h = totals[i].toFloat() / max * size.height
                     if (h <= 0f) continue
                     drawRoundRect(
                         color = if (i == todayIdx) bar else faint,
@@ -397,7 +397,7 @@ private fun DailyChart(expenses: List<Txn>, start: Long, end: Long, cur: String)
 }
 
 @Composable
-private fun CategoryBudgetRow(c: Category, spent: Double, cur: String, carried: Double? = null, onClick: () -> Unit) {
+private fun CategoryBudgetRow(c: Category, spent: Long, cur: String, carried: Long? = null, onClick: () -> Unit) {
     val color = Color(c.color)
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -409,7 +409,7 @@ private fun CategoryBudgetRow(c: Category, spent: Double, cur: String, carried: 
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        if (carried != null && carried != 0.0) {
+        if (carried != null && carried != 0L) {
             Text(
                 if (carried > 0) "Includes ${Money.fmt(carried, cur)} left over from last month"
                 else "${Money.fmt(-carried, cur)} less, after last month's overspend",
@@ -418,7 +418,7 @@ private fun CategoryBudgetRow(c: Category, spent: Double, cur: String, carried: 
             )
         }
         if (c.budget > 0) {
-            val frac = (spent / c.budget).toFloat()
+            val frac = spent.toFloat() / c.budget
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(
                 progress = { frac.coerceIn(0f, 1f) },
@@ -502,7 +502,7 @@ fun TransactionsScreen(nav: NavHostController, catFilter: Long) {
             (cat < 0 || t.categoryId == cat) &&
             (q.isEmpty() || t.merchant.lowercase().contains(q) || t.note.lowercase().contains(q) ||
                 (t.categoryId?.let { catMap[it]?.name?.lowercase()?.contains(q) } == true) ||
-                Money.fmt(t.amount, "").contains(q))
+                Money.plain(t.amount).contains(q.replace(",", "")))
     }
     val groups = list.groupBy { Fmt.day(it.timestamp) }
 
@@ -520,7 +520,7 @@ fun TransactionsScreen(nav: NavHostController, catFilter: Long) {
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { ui.openTxn(Txn(amount = 0.0, account = account ?: prefs.accounts.firstOrNull() ?: "Cash",
+                onClick = { ui.openTxn(Txn(amount = 0L, account = account ?: prefs.accounts.firstOrNull() ?: "Cash",
                     categoryId = cat.takeIf { it >= 0 }), true) },
                 icon = { Icon(Icons.Filled.Add, null) },
                 text = { Text("Add") },
@@ -596,7 +596,7 @@ private suspend fun exportCsv(ctx: Context, list: List<Txn>, cats: Map<Long, Cat
             w.write("Date,Type,Amount,Category,Account,To account,Name,Note,Status\n")
             list.forEach { t ->
                 w.write(listOf(
-                    fmt.format(Date(t.timestamp)), t.type, t.amount.toString(),
+                    fmt.format(Date(t.timestamp)), t.type, Money.plain(t.amount),
                     esc(t.categoryId?.let { cats[it]?.name } ?: ""), esc(t.account), esc(t.toAccount), esc(t.merchant), esc(t.note), t.status,
                 ).joinToString(",") + "\n")
             }
@@ -705,7 +705,7 @@ fun TxnEditor(initial: Txn, isNew: Boolean, onClose: () -> Unit) {
 
     fun save() {
         val v = Calc.eval(amount)
-        if (v == null || v <= 0) { error = "Enter an amount"; return }
+        if (v == null || v <= 0L) { error = "Enter an amount"; return }
         if (isTransfer && (toAccount.isBlank() || toAccount == account)) { error = "Pick a different account to move the money to"; return }
         scope.launch {
             repo.saveTxn(initial.copy(
@@ -880,4 +880,4 @@ fun TxnEditor(initial: Txn, isNew: Boolean, onClose: () -> Unit) {
     )
 }
 
-fun formatPlain(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+fun formatPlain(paisa: Long): String = Money.plain(paisa)

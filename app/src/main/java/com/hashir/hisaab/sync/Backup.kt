@@ -7,6 +7,7 @@ import com.hashir.hisaab.data.CategoryGroup
 import com.hashir.hisaab.data.Debt
 import com.hashir.hisaab.data.Goal
 import com.hashir.hisaab.data.MerchantRule
+import com.hashir.hisaab.data.Money
 import com.hashir.hisaab.data.Prefs
 import com.hashir.hisaab.data.Recurring
 import com.hashir.hisaab.data.Reminder
@@ -138,9 +139,12 @@ class Backup(private val repo: Repo) {
 object Codec {
     private fun JSONObject.longOrNull(k: String): Long? = if (isNull(k)) null else optLong(k)
     private fun JSONObject.put0(k: String, v: Any?): JSONObject = if (v == null) this else put(k, v)
+    // The backup keeps money in rupees, as older versions wrote it, so any backup can be restored.
+    private fun JSONObject.putMoney(k: String, paisa: Long): JSONObject = put(k, Money.toRupees(paisa))
+    private fun JSONObject.money(k: String): Long = Money.fromRupees(optDouble(k, 0.0))
 
-    fun account(a: Account) = JSONObject().put("id", a.id).put("name", a.name).put("opening", a.opening).put("sortOrder", a.sortOrder)
-    fun readAccount(o: JSONObject) = Account(o.optLong("id"), o.getString("name"), o.optDouble("opening", 0.0), o.optInt("sortOrder"))
+    fun account(a: Account) = JSONObject().put("id", a.id).put("name", a.name).putMoney("opening", a.opening).put("sortOrder", a.sortOrder)
+    fun readAccount(o: JSONObject) = Account(o.optLong("id"), o.getString("name"), o.money("opening"), o.optInt("sortOrder"))
 
     fun group(g: CategoryGroup) = JSONObject().put("id", g.id).put("name", g.name).put("emoji", g.emoji)
         .put("color", g.color).put("sortOrder", g.sortOrder)
@@ -148,19 +152,19 @@ object Codec {
         o.optLong("color", 0xFF7986CB), o.optInt("sortOrder"))
 
     fun category(c: Category) = JSONObject().put("id", c.id).put("name", c.name).put("emoji", c.emoji).put("color", c.color)
-        .put("budget", c.budget).put("isIncome", c.isIncome).put("sortOrder", c.sortOrder).put0("groupId", c.groupId)
+        .putMoney("budget", c.budget).put("isIncome", c.isIncome).put("sortOrder", c.sortOrder).put0("groupId", c.groupId)
     fun readCategory(o: JSONObject) = Category(o.getLong("id"), o.getString("name"), o.optString("emoji", "📦"),
-        o.optLong("color", 0xFFB0BEC5), o.optDouble("budget", 0.0), o.optBoolean("isIncome"), o.optInt("sortOrder"),
+        o.optLong("color", 0xFFB0BEC5), o.money("budget"), o.optBoolean("isIncome"), o.optInt("sortOrder"),
         o.longOrNull("groupId"))
 
     fun rule(r: MerchantRule) = JSONObject().put("merchant", r.merchant).put("categoryId", r.categoryId).put("updatedAt", r.updatedAt)
     fun readRule(o: JSONObject) = MerchantRule(o.getString("merchant"), o.getLong("categoryId"), o.optLong("updatedAt"))
 
-    fun recurring(r: Recurring) = JSONObject().put("id", r.id).put("name", r.name).put("amount", r.amount).put("type", r.type)
+    fun recurring(r: Recurring) = JSONObject().put("id", r.id).put("name", r.name).putMoney("amount", r.amount).put("type", r.type)
         .put0("categoryId", r.categoryId).put("account", r.account).put("dayOfMonth", r.dayOfMonth)
         .put("remindDaysBefore", r.remindDaysBefore).put("autoAdd", r.autoAdd).put("lastAddedMonth", r.lastAddedMonth)
         .put("lastRemindedMonth", r.lastRemindedMonth).put("active", r.active)
-    fun readRecurring(o: JSONObject) = Recurring(o.getLong("id"), o.getString("name"), o.optDouble("amount", 0.0),
+    fun readRecurring(o: JSONObject) = Recurring(o.getLong("id"), o.getString("name"), o.money("amount"),
         o.optString("type", "EXPENSE"), o.longOrNull("categoryId"), o.optString("account", "Cash"), o.optInt("dayOfMonth", 1),
         o.optInt("remindDaysBefore", 1), o.optBoolean("autoAdd"), o.optInt("lastAddedMonth"), o.optInt("lastRemindedMonth"),
         o.optBoolean("active", true))
@@ -177,20 +181,20 @@ object Codec {
     fun readReminder(o: JSONObject) = Reminder(o.getLong("id"), o.getString("title"), o.optLong("at"),
         o.optString("repeat", "NONE"), o.optBoolean("enabled", true), o.longOrNull("deletedAt"))
 
-    fun goal(g: Goal) = JSONObject().put("id", g.id).put("name", g.name).put("emoji", g.emoji).put("target", g.target)
-        .put("saved", g.saved).put0("targetDate", g.targetDate).put("createdAt", g.createdAt).put("done", g.done)
+    fun goal(g: Goal) = JSONObject().put("id", g.id).put("name", g.name).put("emoji", g.emoji).putMoney("target", g.target)
+        .putMoney("saved", g.saved).put0("targetDate", g.targetDate).put("createdAt", g.createdAt).put("done", g.done)
     fun readGoal(o: JSONObject) = Goal(o.getLong("id"), o.getString("name"), o.optString("emoji", "🎯"),
-        o.optDouble("target", 0.0), o.optDouble("saved", 0.0), o.longOrNull("targetDate"),
+        o.money("target"), o.money("saved"), o.longOrNull("targetDate"),
         o.optLong("createdAt", System.currentTimeMillis()), o.optBoolean("done"))
 
-    fun debt(d: Debt) = JSONObject().put("id", d.id).put("person", d.person).put("original", d.original)
-        .put("remaining", d.remaining).put("theyOweMe", d.theyOweMe).put("note", d.note).put0("dueAt", d.dueAt)
+    fun debt(d: Debt) = JSONObject().put("id", d.id).put("person", d.person).putMoney("original", d.original)
+        .putMoney("remaining", d.remaining).put("theyOweMe", d.theyOweMe).put("note", d.note).put0("dueAt", d.dueAt)
         .put("createdAt", d.createdAt).put("settled", d.settled)
-    fun readDebt(o: JSONObject) = Debt(o.getLong("id"), o.getString("person"), o.optDouble("original", 0.0),
-        o.optDouble("remaining", 0.0), o.optBoolean("theyOweMe"), o.optString("note"), o.longOrNull("dueAt"),
+    fun readDebt(o: JSONObject) = Debt(o.getLong("id"), o.getString("person"), o.money("original"),
+        o.money("remaining"), o.optBoolean("theyOweMe"), o.optString("note"), o.longOrNull("dueAt"),
         o.optLong("createdAt", System.currentTimeMillis()), o.optBoolean("settled"))
 
-    fun txn(t: Txn) = JSONObject().put("id", t.id).put("amount", t.amount).put("type", t.type).put0("categoryId", t.categoryId)
+    fun txn(t: Txn) = JSONObject().put("id", t.id).putMoney("amount", t.amount).put("type", t.type).put0("categoryId", t.categoryId)
         .put("account", t.account).put("note", t.note).put("merchant", t.merchant).put("timestamp", t.timestamp)
         .put("status", t.status).put("source", t.source).put("deleted", t.deleted).put("updatedAt", t.updatedAt)
         .put("toAccount", t.toAccount).put0("deletedAt", t.deletedAt)
@@ -199,7 +203,7 @@ object Codec {
      * are sent again, so the Sheet is sure to have dropped them.
      */
     fun readTxn(o: JSONObject) = Txn(
-        id = o.getString("id"), amount = o.optDouble("amount", 0.0), type = o.optString("type", "EXPENSE"),
+        id = o.getString("id"), amount = o.money("amount"), type = o.optString("type", "EXPENSE"),
         categoryId = o.longOrNull("categoryId"), account = o.optString("account", "Cash"), note = o.optString("note"),
         merchant = o.optString("merchant"), timestamp = o.optLong("timestamp"), status = o.optString("status", "CONFIRMED"),
         source = o.optString("source", "MANUAL"), dirty = o.optBoolean("deleted"), deleted = o.optBoolean("deleted"),
@@ -213,7 +217,7 @@ object Codec {
         .put("lastRecap", p.lastRecap).put("autoBackup", p.autoBackup).put("defaultsVersion", p.defaultsVersion)
         .put("emailSources", p.emailSources.entries.joinToString("\n") { "${it.key}=${it.value}" })
         .put("accounts", p.accounts.joinToString("|"))
-        .put("openingBalances", p.openingBalances.entries.joinToString("\n") { "${it.key}=${it.value}" })
+        .put("openingBalances", p.openingBalances.entries.joinToString("\n") { "${it.key}=${Money.toRupees(it.value)}" })
 
     fun applySettings(prefs: Prefs, o: JSONObject) = prefs.edit {
         if (o.has("currency")) putString("currency", o.getString("currency"))

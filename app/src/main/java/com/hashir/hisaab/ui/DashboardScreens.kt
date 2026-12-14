@@ -89,8 +89,8 @@ private fun rangeFor(key: String, startDay: Int, customStart: Long, customEnd: L
 
 /** One line on the dashboard: a main category with its categories, or a category on its own. */
 private data class Bucket(
-    val key: String, val name: String, val emoji: String, val color: Long, val total: Double,
-    val subs: List<Pair<Category, Double>>, val group: CategoryGroup?,
+    val key: String, val name: String, val emoji: String, val color: Long, val total: Long,
+    val subs: List<Pair<Category, Long>>, val group: CategoryGroup?,
 )
 
 @Composable
@@ -131,7 +131,7 @@ fun DashboardScreen(nav: NavHostController) {
     val byCat = list.groupBy { it.categoryId }.mapValues { e -> e.value.sumOf { it.amount } }
     val buckets = buildList {
         groups.forEach { g ->
-            val subs = cats.filter { it.groupId == g.id }.map { it to (byCat[it.id] ?: 0.0) }.filter { it.second > 0 }
+            val subs = cats.filter { it.groupId == g.id }.map { it to (byCat[it.id] ?: 0L) }.filter { it.second > 0 }
                 .sortedByDescending { it.second }
             if (subs.isNotEmpty()) add(Bucket("g${g.id}", g.name, g.emoji, g.color, subs.sumOf { it.second }, subs, g))
         }
@@ -263,7 +263,7 @@ fun DashboardScreen(nav: NavHostController) {
     }
 }
 
-private fun pct(v: Double, total: Double) = if (total <= 0) "" else "${Math.round(v * 100 / total)}%"
+private fun pct(v: Long, total: Long) = if (total <= 0) "" else "${Math.round(v * 100.0 / total)}%"
 
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier, color: Color = Color.Unspecified) {
@@ -274,14 +274,14 @@ private fun Stat(label: String, value: String, modifier: Modifier, color: Color 
 }
 
 @Composable
-private fun Donut(buckets: List<Bucket>, total: Double, cur: String, verb: String) {
+private fun Donut(buckets: List<Bucket>, total: Long, cur: String, verb: String) {
     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(180.dp)) {
             val stroke = 28.dp.toPx()
             val d = size.minDimension - stroke
             var start = -90f
             buckets.forEach { b ->
-                val sweep = (b.total / total * 360).toFloat()
+                val sweep = (b.total.toDouble() / total * 360).toFloat()
                 drawArc(
                     color = Color(b.color), startAngle = start, sweepAngle = (sweep - 1.5f).coerceAtLeast(0.5f),
                     useCenter = false, topLeft = Offset(stroke / 2, stroke / 2), size = Size(d, d),
@@ -298,7 +298,7 @@ private fun Donut(buckets: List<Bucket>, total: Double, cur: String, verb: Strin
 }
 
 @Composable
-private fun BucketRow(b: Bucket, total: Double, cur: String, expanded: Boolean, onClick: () -> Unit) {
+private fun BucketRow(b: Bucket, total: Long, cur: String, expanded: Boolean, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             EmojiDot(b.emoji, Color(b.color))
@@ -317,7 +317,7 @@ private fun BucketRow(b: Bucket, total: Double, cur: String, expanded: Boolean, 
         }
         Spacer(Modifier.height(6.dp))
         LinearProgressIndicator(
-            progress = { (b.total / total).toFloat().coerceIn(0f, 1f) },
+            progress = { (b.total.toDouble() / total).toFloat().coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth().padding(start = 48.dp).height(6.dp),
             color = Color(b.color), strokeCap = StrokeCap.Round,
         )
@@ -338,8 +338,8 @@ private fun InOutChart(out: List<Txn>, inn: List<Txn>, range: Range, cur: String
         keys.add(c.timeInMillis)
         if (byMonth) c.add(Calendar.MONTH, 1) else c.add(Calendar.DAY_OF_MONTH, 1)
     }
-    fun sum(list: List<Txn>): List<Double> {
-        val v = DoubleArray(keys.size)
+    fun sum(list: List<Txn>): List<Long> {
+        val v = LongArray(keys.size)
         list.forEach { t ->
             val i = keys.indexOfLast { it <= t.timestamp }
             if (i >= 0) v[i] += t.amount
@@ -348,7 +348,7 @@ private fun InOutChart(out: List<Txn>, inn: List<Txn>, range: Range, cur: String
     }
     val outV = sum(out)
     val inV = sum(inn)
-    val max = (outV + inV).maxOrNull()?.takeIf { it > 0 } ?: 1.0
+    val max = (outV + inV).maxOrNull()?.takeIf { it > 0 } ?: 1L
     val outColor = ExpenseRed
     val inColor = IncomeGreen
     val totalOut = out.sumOf { it.amount }
@@ -376,8 +376,8 @@ private fun InOutChart(out: List<Txn>, inn: List<Txn>, range: Range, cur: String
                 val w = (slot * 0.38f).coerceAtLeast(1f)
                 for (i in 0 until n) {
                     val x = i * slot + slot * 0.1f
-                    val ho = (outV.getOrElse(i) { 0.0 } / max).toFloat() * size.height
-                    val hi = (inV.getOrElse(i) { 0.0 } / max).toFloat() * size.height
+                    val ho = (outV.getOrElse(i) { 0L }.toFloat() / max) * size.height
+                    val hi = (inV.getOrElse(i) { 0L }.toFloat() / max) * size.height
                     if (ho > 0f) drawRoundRect(outColor, Offset(x, size.height - ho), Size(w, ho), CornerRadius(w / 4, w / 4))
                     if (hi > 0f) drawRoundRect(inColor, Offset(x + w, size.height - hi), Size(w, hi), CornerRadius(w / 4, w / 4))
                 }
@@ -403,23 +403,23 @@ private fun TrendChart(list: List<Txn>, range: Range, cur: String) {
     val last = minOf(range.end, maxOf(System.currentTimeMillis(), list.maxOf { it.timestamp }) + 1)
     val byMonth = last - first > 62 * DAY
     val labelFmt = SimpleDateFormat(if (byMonth) "MMM" else "d", Locale.getDefault())
-    val buckets = linkedMapOf<Long, Double>()
+    val buckets = linkedMapOf<Long, Long>()
     val c = Calendar.getInstance().apply { timeInMillis = first; Periods.startOfDay(this); if (byMonth) set(Calendar.DAY_OF_MONTH, 1) }
     while (c.timeInMillis < last && buckets.size < 400) {
-        buckets[c.timeInMillis] = 0.0
+        buckets[c.timeInMillis] = 0L
         if (byMonth) c.add(Calendar.MONTH, 1) else c.add(Calendar.DAY_OF_MONTH, 1)
     }
     val keys = buckets.keys.toList()
     list.forEach { t ->
         val k = keys.lastOrNull { it <= t.timestamp } ?: return@forEach
-        buckets[k] = (buckets[k] ?: 0.0) + t.amount
+        buckets[k] = (buckets[k] ?: 0L) + t.amount
     }
     val values = buckets.values.toList()
-    val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+    val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1L
     val bar = MaterialTheme.colorScheme.primary
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(16.dp)) {
-            Text("Highest ${if (byMonth) "month" else "day"}: ${Money.fmt(values.maxOrNull() ?: 0.0, cur)}",
+            Text("Highest ${if (byMonth) "month" else "day"}: ${Money.fmt(values.maxOrNull() ?: 0L, cur)}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             Canvas(Modifier.fillMaxWidth().height(110.dp)) {
@@ -427,7 +427,7 @@ private fun TrendChart(list: List<Txn>, range: Range, cur: String) {
                 val slot = size.width / n
                 val w = slot * 0.65f
                 values.forEachIndexed { i, v ->
-                    val h = (v / max).toFloat() * size.height
+                    val h = v.toFloat() / max * size.height
                     if (h > 0f) drawRoundRect(bar, Offset(i * slot + (slot - w) / 2, size.height - h), Size(w, h), CornerRadius(w / 4, w / 4))
                 }
             }

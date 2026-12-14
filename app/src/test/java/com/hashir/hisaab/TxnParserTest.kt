@@ -15,7 +15,7 @@ class TxnParserTest {
         assertNotNull("not recognised: $text", p)
         assertFalse("read as income: $text", p!!.isIncome)
         assertTrue("unsure: $text", p.sure)
-        assertEquals(text, amount, p.amount, 0.001)
+        assertEquals(text, Math.round(amount * 100), p.amount)
         if (merchant != null) assertEquals(text, merchant, p.merchant)
     }
 
@@ -23,7 +23,7 @@ class TxnParserTest {
         val p = TxnParser.parse(text, fromWallet = true)
         assertNotNull("not recognised: $text", p)
         assertTrue("read as spending: $text", p!!.isIncome)
-        assertEquals(text, amount, p.amount, 0.001)
+        assertEquals(text, Math.round(amount * 100), p.amount)
         if (merchant != null) assertEquals(text, merchant, p.merchant)
     }
 
@@ -63,7 +63,7 @@ class TxnParserTest {
 
     @Test fun balanceIsNotTheAmount() {
         val p = TxnParser.parse("Available balance PKR 10,000. You sent PKR 200 to Asad", fromWallet = true)
-        assertEquals(200.0, p!!.amount, 0.001)
+        assertEquals(20000L, p!!.amount)
     }
 
     @Test fun otpIsSkipped() = assertNull(TxnParser.parse("Your OTP is 123456 for a payment of Rs 500", fromWallet = true))

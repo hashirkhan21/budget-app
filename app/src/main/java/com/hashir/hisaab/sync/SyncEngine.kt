@@ -1,10 +1,12 @@
 package com.hashir.hisaab.sync
 
+import com.hashir.hisaab.data.Money
 import com.hashir.hisaab.data.Repo
 import com.hashir.hisaab.data.Txn
 import com.hashir.hisaab.data.TxnSource
 import com.hashir.hisaab.data.TxnStatus
 import com.hashir.hisaab.data.TxnType
+import com.hashir.hisaab.detect.TxnParser
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -35,7 +37,7 @@ class SyncEngine(private val repo: Repo) {
                 put("date", dateFmt.format(Date(t.timestamp)))
                 put("timestamp", t.timestamp)
                 put("type", t.type)
-                put("amount", t.amount)
+                put("amount", Money.toRupees(t.amount))
                 put("category", t.categoryId?.let { cats[it]?.name } ?: "")
                 put("account", t.account)
                 put("merchant", t.merchant)
@@ -51,6 +53,8 @@ class SyncEngine(private val repo: Repo) {
             put("token", p.sheetToken)
             put("action", "sync")
             put("transactions", arr)
+            // The Summary tab's "this month" starts on the same day as the app's budget month.
+            put("startDay", p.startOfMonthDay)
         })
         dirty.forEach { repo.db.txns().markClean(it.id, it.updatedAt) }
         repo.emptyBinOlderThan()
@@ -63,16 +67,21 @@ class SyncEngine(private val repo: Repo) {
             val o = inbox.getJSONObject(i)
             val id = o.optString("id")
             if (id.isBlank()) continue
-            val amount = o.optDouble("amount", Double.NaN)
-            if (!amount.isNaN() && amount > 0) {
+            // The app reads the email text with the same rules as notifications and SMS, so the Sheet
+            // and the app can't disagree. Rows from an older script that couldn't be read that way
+            // still carry the script's own amount.
+            val raw = o.optString("raw")
+            val parsed = TxnParser.parse(raw)
+            val oldAmount = Money.fromRupees(o.optDouble("amount", 0.0))
+            if (parsed != null || oldAmount > 0) {
                 val t = repo.addDetected(
-                    amount = amount,
-                    isIncome = o.optString("type") == TxnType.INCOME,
-                    merchant = o.optString("merchant"),
+                    amount = parsed?.amount ?: oldAmount,
+                    isIncome = parsed?.isIncome ?: (o.optString("type") == TxnType.INCOME),
+                    merchant = parsed?.merchant ?: o.optString("merchant"),
                     account = o.optString("account").ifBlank { "UBL" },
                     source = TxnSource.EMAIL,
                     at = o.optLong("timestamp", System.currentTimeMillis()),
-                    rawText = o.optString("raw"),
+                    rawText = raw,
                     id = id,
                 )
                 if (t != null) imported++
@@ -150,7 +159,7 @@ class SyncEngine(private val repo: Repo) {
             }
             val t = Txn(
                 id = id,
-                amount = o.optDouble("amount", 0.0),
+                amount = Money.fromRupees(o.optDouble("amount", 0.0)),
                 type = type,
                 categoryId = if (type == TxnType.TRANSFER) null
                     else cats.firstOrNull { it.name.equals(catName, true) && it.isIncome == (type == TxnType.INCOME) }?.id,

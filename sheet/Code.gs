@@ -1,7 +1,7 @@
 /**
  * Hisaab: Google Sheet script.
  * Runs in your own Google account. It stores the transactions the app sends, and (optionally)
- * reads payment alert emails, such as UBL's, from your Gmail so they show up in the app.
+ * passes payment alert emails, such as UBL's, from your Gmail to the app, which reads them.
  *
  * Setup is in SETUP.md. The short version:
  *   1. Change TOKEN below to a secret word of your own.
@@ -46,7 +46,7 @@ function doPost(e) {
     const lock = LockService.getScriptLock();
     lock.waitLock(30000);
     try {
-      if (body.action === 'sync') return out(sync(body.transactions || []));
+      if (body.action === 'sync') return out(sync(body.transactions || [], body.startDay));
       if (body.action === 'ack') return out(ack(body.ids || []));
       if (body.action === 'restore') return out(restore());
       if (body.action === 'backup') return out(saveBackup(body.rows || [], body.at));
@@ -80,7 +80,7 @@ function getSheet(name, headers) {
 
 // ---------- Sync from the app ----------
 
-function sync(list) {
+function sync(list, startDay) {
   const sh = getSheet(TX_SHEET, TX_HEADERS);
   // Sheets made by an older version of this script don't have the newer columns yet.
   if (sh.getMaxColumns() < TX_HEADERS.length) sh.insertColumnsAfter(sh.getMaxColumns(), TX_HEADERS.length - sh.getMaxColumns());
@@ -110,7 +110,7 @@ function sync(list) {
   if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, TX_HEADERS.length).setValues(toAppend);
   toDelete.sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
   if (sh.getLastRow() > 2) sh.getRange(2, 1, sh.getLastRow() - 1, TX_HEADERS.length).sort({ column: 2, ascending: false });
-  ensureSummary();
+  ensureSummary(startDay);
   return { ok: true, changed: changed, deleted: toDelete.length, inbox: readInbox() };
 }
 
@@ -177,9 +177,10 @@ function readInbox() {
   for (let i = 1; i < data.length; i++) {
     const r = data[i];
     if (!r[0]) continue;
+    // Rows from an older version of this script also have Type, Amount and Name.
     list.push({
       id: r[0], timestamp: new Date(r[1]).getTime(), type: r[2] === 'Income' ? 'INCOME' : 'EXPENSE',
-      amount: Number(r[3]), account: r[4], merchant: r[5], raw: r[6],
+      amount: Number(r[3]) || 0, account: r[4], merchant: r[5], raw: String(r[6] || ''),
     });
   }
   return list;
@@ -224,7 +225,11 @@ function saveEmailSources(list) {
   return { ok: true, count: clean.length };
 }
 
-/** Runs every hour on Google's servers (not on your phone). Reads new alert emails. */
+/**
+ * Runs every hour on Google's servers (not on your phone). Copies new alert emails from your banks
+ * to the "From email" tab. The app reads them with the same rules it uses for notifications and SMS,
+ * and skips anything that isn't a payment.
+ */
 function scanEmails() {
   const props = PropertiesService.getScriptProperties();
   const seen = JSON.parse(props.getProperty('seen') || '[]');
@@ -241,11 +246,9 @@ function scanEmails() {
         if (seenSet[id]) return;
         seenSet[id] = true;
         seen.push(id);
-        const text = (m.getSubject() + '\n' + m.getPlainBody()).slice(0, 2000);
-        const p = parsePayment(text);
-        if (!p) return;
-        rows.push([id, m.getDate(), p.isIncome ? 'Income' : 'Expense', p.amount, src.account, p.merchant,
-          maskNumbers(text.replace(/\s+/g, ' ').slice(0, 300))]);
+        const text = (m.getSubject() + '\n' + m.getPlainBody()).slice(0, 3000);
+        // Type, Amount and Name stay empty: the app fills them in when it reads the text.
+        rows.push([id, m.getDate(), '', '', src.account, '', maskNumbers(text.replace(/[ \t]+/g, ' ').slice(0, 1500))]);
       });
     });
   });
@@ -254,105 +257,54 @@ function scanEmails() {
   props.setProperty('seen', JSON.stringify(seen.slice(-1500)));
 }
 
-// Same reading rules as the app (TxnParser.kt).
-const SKIP = /\b(otp|one[- ]?time|verification code|passcode|do not share|never share|log ?in|sign ?in|failed|unsuccessful|declined|insufficient|offer|avail|win|chance|discount|promo|limited time|due date|bill is due|reminder)\b/i;
-const AMOUNT = /\b(?:rs|pkr)\.?\s*:?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:rs|pkr)\b/gi;
-const EXPENSE_WORDS = ['sent', 'paid', 'debited', 'debit of', 'transferred', 'transfer of', 'transfer to', 'withdrawn',
-  'withdrawal', 'purchase', 'purchased', 'spent', 'payment of', 'payment to', 'made a payment', 'deducted', 'charged',
-  'bill paid', 'bill payment', 'mobile load', 'easyload', 'top-up', 'topup', 'top up', 'from your', 'you have paid', 'pos txn', 'atm'];
-const INCOME_WORDS = ['received', 'credited', 'credit of', 'deposited', 'deposit of', 'added to your', 'refund', 'refunded',
-  'cashback', 'sent you', 'has sent', 'transferred to your', 'sent to your', 'you got', 'incoming', 'salary', 'into your'];
-
-// Safety and help lines banks add to real alerts. Dropped first, unless the line has an amount in it.
-const FOOTER = /\b(never (?:share|disclose|ask)|do not (?:share|disclose)|don'?t (?:share|disclose)|will never|beware|fraud|scam|for (?:any )?(?:quer(?:y|ies)|complaints?|help|assistance)|call us|helpline|contact (?:us|cent(?:er|re)))\b/i;
-const HAS_AMOUNT = /\b(?:rs|pkr)\.?\s*:?\s*[0-9]|[0-9]\s*(?:rs|pkr)\b/i;
-
-function withoutFooters(raw) {
-  return raw.replace(/\b(rs|pkr)\.\s*/gi, '$1 ')
-    .split(/(?<=[.!?])\s+|\n+/)
-    .filter(function (line) { return !FOOTER.test(line) || HAS_AMOUNT.test(line); })
-    .join(' ');
-}
-
-function parsePayment(raw) {
-  const text = withoutFooters(raw).replace(/\s+/g, ' ');
-  if (SKIP.test(text)) return null;
-  let amount = null;
-  AMOUNT.lastIndex = 0;
-  let m;
-  while ((m = AMOUNT.exec(text)) !== null) {
-    const before = text.slice(Math.max(0, m.index - 22), m.index).toLowerCase();
-    if (/bal|limit|available|avl/.test(before)) continue;
-    amount = Number((m[1] || m[2]).replace(/,/g, ''));
-    break;
-  }
-  if (!amount || amount <= 0) return null;
-  const lower = text.toLowerCase().replace(/credit card/g, 'creditcard').replace(/debit card/g, 'debitcard');
-  const e = earliest(lower, EXPENSE_WORDS);
-  const i = earliest(lower, INCOME_WORDS);
-  if (e === null && i === null) return null;
-  const isIncome = e === null ? true : i === null ? false : i <= e;
-  return { amount: amount, isIncome: isIncome, merchant: merchant(text, isIncome) };
-}
-
-function earliest(text, words) {
-  let best = null;
-  words.forEach(function (w) {
-    const re = new RegExp('(^|[^a-z])' + w.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&') + '(?![a-z])');
-    const m = re.exec(text);
-    if (m) {
-      const idx = m.index + m[1].length;
-      if (best === null || idx < best) best = idx;
-    }
-  });
-  return best;
-}
-
-function merchant(text, isIncome) {
-  const re = isIncome ? /\bfrom\s+([A-Za-z0-9][A-Za-z0-9&'\- ]{1,60})/gi : /\b(?:to|at)\s+([A-Za-z0-9][A-Za-z0-9&'\- ]{1,60})/gi;
-  const stop = /\s+(?:on|via|from|ref|reference|using|with|at|for|has|have|is|was|successfully|account|a\/c|wallet|transaction|txn|tid|id|dated|date|through|in|of|rs|pkr)\b/i;
-  let m;
-  while ((m = re.exec(text)) !== null) {
-    let name = ' ' + m[1];
-    const s = stop.exec(name);
-    if (s) name = name.slice(0, s.index);
-    name = name.trim();
-    const l = name.toLowerCase();
-    if (name.length < 2 || l.indexOf('your') === 0 || l === 'you' || l.indexOf('you ') === 0 || l.indexOf('the ') === 0 || /^\d/.test(l)) continue;
-    return name.slice(0, 30);
-  }
-  return '';
-}
-
 function maskNumbers(s) {
   return s.replace(/\d[\d -]{8,}\d/g, function (x) { return '**** ' + x.replace(/\D/g, '').slice(-4); });
 }
 
 // ---------- Summary tab ----------
 
-/** Spending by main category (such as Office) this month. Added to older Summary tabs too. */
-function addGroupSummary(sh) {
-  if (sh.getRange('L1').getValue()) return;
-  sh.getRange('L1').setValue('This month by main category').setFontWeight('bold');
-  sh.getRange('L2').setFormula(
-    '=IFERROR(QUERY(Transactions!B2:L, "select L, sum(D) where C = \'Expense\' and L <> \'\' and B >= date \'"&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd")&"\' group by L order by sum(D) desc label L \'Main category\', sum(D) \'Spent\'", 0), "Link categories to a main category in the app")');
+/** The day your budget month starts, as set in the app. The Summary's "this month" uses it. */
+function startDayFormula(day) {
+  const d = Math.min(28, Math.max(1, Number(day) || 1));
+  return 'DATE(YEAR(TODAY()),MONTH(TODAY())-IF(DAY(TODAY())<' + d + ',1,0),' + d + ')';
 }
 
-function ensureSummary() {
+function startLabel(day) {
+  const d = Math.min(28, Math.max(1, Number(day) || 1));
+  return d === 1 ? 'This month' : 'This budget month (from day ' + d + ')';
+}
+
+/** The parts of the Summary tab that follow your budget month. Rewritten when the start day changes. */
+function writePeriodSummary(sh, day) {
+  const from = 'TEXT(' + startDayFormula(day) + ',"yyyy-mm-dd")';
+  sh.getRange('A1').setValue(startLabel(day) + ' by category').setFontWeight('bold');
+  sh.getRange('A2').setFormula(
+    '=IFERROR(QUERY(Transactions!B2:E, "select E, sum(D) where C = \'Expense\' and B >= date \'"&' + from + '&"\' group by E order by sum(D) desc label E \'Category\', sum(D) \'Spent\'", 0), "No spending yet")');
+  sh.getRange('L1').setValue(startLabel(day) + ' by main category').setFontWeight('bold');
+  sh.getRange('L2').setFormula(
+    '=IFERROR(QUERY(Transactions!B2:L, "select L, sum(D) where C = \'Expense\' and L <> \'\' and B >= date \'"&' + from + '&"\' group by L order by sum(D) desc label L \'Main category\', sum(D) \'Spent\'", 0), "Link categories to a main category in the app")');
+}
+
+function ensureSummary(startDay) {
+  const props = PropertiesService.getScriptProperties();
+  const day = startDay ? String(Math.min(28, Math.max(1, Number(startDay) || 1))) : (props.getProperty('startDay') || '1');
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName('Summary');
-  if (sh) { addGroupSummary(sh); return; }
-  sh = ss.insertSheet('Summary', 0);
-  sh.getRange('A1').setValue('This month by category').setFontWeight('bold');
-  sh.getRange('A2').setFormula(
-    '=IFERROR(QUERY(Transactions!B2:E, "select E, sum(D) where C = \'Expense\' and B >= date \'"&TEXT(EOMONTH(TODAY(),-1)+1,"yyyy-mm-dd")&"\' group by E order by sum(D) desc label E \'Category\', sum(D) \'Spent\'", 0), "No spending yet this month")');
-  sh.getRange('D1').setValue('Month by month').setFontWeight('bold');
-  sh.getRange('D2').setFormula(
-    '=IFERROR(QUERY(Transactions!B2:D, "select year(B), month(B)+1, sum(D) where C = \'Expense\' group by year(B), month(B)+1 order by year(B) desc, month(B)+1 desc label year(B) \'Year\', month(B)+1 \'Month\', sum(D) \'Spent\'", 0), "")');
-  sh.getRange('H1').setValue('Income by month').setFontWeight('bold');
-  sh.getRange('H2').setFormula(
-    '=IFERROR(QUERY(Transactions!B2:D, "select year(B), month(B)+1, sum(D) where C = \'Income\' group by year(B), month(B)+1 order by year(B) desc, month(B)+1 desc label year(B) \'Year\', month(B)+1 \'Month\', sum(D) \'Received\'", 0), "")');
-  addGroupSummary(sh);
+  if (!sh) {
+    sh = ss.insertSheet('Summary', 0);
+    sh.getRange('D1').setValue('Month by month').setFontWeight('bold');
+    sh.getRange('D2').setFormula(
+      '=IFERROR(QUERY(Transactions!B2:D, "select year(B), month(B)+1, sum(D) where C = \'Expense\' group by year(B), month(B)+1 order by year(B) desc, month(B)+1 desc label year(B) \'Year\', month(B)+1 \'Month\', sum(D) \'Spent\'", 0), "")');
+    sh.getRange('H1').setValue('Income by month').setFontWeight('bold');
+    sh.getRange('H2').setFormula(
+      '=IFERROR(QUERY(Transactions!B2:D, "select year(B), month(B)+1, sum(D) where C = \'Income\' group by year(B), month(B)+1 order by year(B) desc, month(B)+1 desc label year(B) \'Year\', month(B)+1 \'Month\', sum(D) \'Received\'", 0), "")');
+    props.deleteProperty('summaryDay');
+  }
+  if (props.getProperty('summaryDay') !== day) {
+    writePeriodSummary(sh, day);
+    props.setProperty('summaryDay', day);
+    props.setProperty('startDay', day);
+  }
 }
 
 // ---------- One-time setup ----------
@@ -371,13 +323,12 @@ function setup() {
   }
 }
 
-/** Handy for checking your UBL email format: run it and look at View > Logs. */
+/** Handy for checking that your bank's emails are found: run it and look at View > Logs. */
 function testLatestEmail() {
   emailSources().forEach(function (src) {
     const th = GmailApp.search(src.query, 0, 1)[0];
     if (!th) { Logger.log('No email found for: ' + src.query); return; }
     const m = th.getMessages().pop();
-    const text = m.getSubject() + '\n' + m.getPlainBody();
-    Logger.log(src.account + ': ' + JSON.stringify(parsePayment(text)));
+    Logger.log(src.account + ': found "' + m.getSubject() + '" from ' + m.getDate() + '. The app reads it on the next sync.');
   });
 }

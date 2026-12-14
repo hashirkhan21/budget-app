@@ -36,11 +36,11 @@ interface TxnDao {
     suspend fun dirty(): List<Txn>
 
     @Query("SELECT * FROM transactions WHERE deleted = 0 AND amount = :amount AND timestamp BETWEEN :from AND :to LIMIT 1")
-    suspend fun findSimilar(amount: Double, from: Long, to: Long): Txn?
+    suspend fun findSimilar(amount: Long, from: Long, to: Long): Txn?
 
     /** Every kept payment of this amount in the window, so the duplicate check can look at all of them. */
     @Query("SELECT * FROM transactions WHERE deleted = 0 AND amount = :amount AND timestamp BETWEEN :from AND :to")
-    suspend fun findSimilarAll(amount: Double, from: Long, to: Long): List<Txn>
+    suspend fun findSimilarAll(amount: Long, from: Long, to: Long): List<Txn>
 
     /** Counts a recurring bill already added for this due time, deleted ones too, so it's never added twice. */
     /** The category of the most recent payment with this name (any case, spaces trimmed) and type. */

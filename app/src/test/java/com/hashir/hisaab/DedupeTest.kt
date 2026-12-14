@@ -12,7 +12,7 @@ class DedupeTest {
     private val t0 = 1_800_000_000_000L
     private val min = 60_000L
     private fun txn(account: String, source: String, at: Long, type: String = TxnType.EXPENSE, deleted: Boolean = false) =
-        Txn(amount = 500.0, type = type, account = account, source = source, timestamp = at, deleted = deleted)
+        Txn(amount = 50000, type = type, account = account, source = source, timestamp = at, deleted = deleted)
 
     @Test fun twoRealLoadsTenMinutesApartAreKept() = assertFalse(
         Dedupe.isDuplicate(listOf(txn("Easypaisa", TxnSource.NOTIFICATION, t0)), TxnType.EXPENSE, "Easypaisa", TxnSource.NOTIFICATION, t0 + 10 * min)

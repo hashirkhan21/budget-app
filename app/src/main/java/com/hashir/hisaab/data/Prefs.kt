@@ -23,8 +23,8 @@ class Prefs(context: Context) {
         val watchedApps: Map<String, String>,
         val startOfMonthDay: Int,
         val askedNotificationPerm: Boolean,
-        /** Starting amount per account, so balances match what the banking app shows. */
-        val openingBalances: Map<String, Double>,
+        /** Starting amount per account in paisa, so balances match what the banking app shows. Stored in rupees. */
+        val openingBalances: Map<String, Long>,
         /** Carry each category's unspent (or overspent) budget into the next month. */
         val rollover: Boolean,
         /** Ask for fingerprint, face or screen lock when opening the app. */
@@ -67,7 +67,7 @@ class Prefs(context: Context) {
         startOfMonthDay = sp.getInt("startOfMonthDay", 1),
         askedNotificationPerm = sp.getBoolean("askedNotificationPerm", false),
         openingBalances = parseApps(sp.getString("openingBalances", "") ?: "")
-            .mapNotNull { (k, v) -> v.toDoubleOrNull()?.let { k to it } }.toMap(),
+            .mapNotNull { (k, v) -> v.toDoubleOrNull()?.let { k to Money.fromRupees(it) } }.toMap(),
         rollover = sp.getBoolean("rollover", false),
         appLock = sp.getBoolean("appLock", false),
         lastRecap = sp.getLong("lastRecap", 0),
@@ -86,16 +86,19 @@ class Prefs(context: Context) {
     }
 
     fun setAccounts(list: List<String>) = edit { putString("accounts", list.joinToString("|")) }
-    fun setOpening(account: String, amount: Double) {
+    fun setOpening(account: String, amount: Long) {
         val m = now.openingBalances.toMutableMap()
-        if (amount == 0.0) m.remove(account) else m[account] = amount
-        edit { putString("openingBalances", m.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+        if (amount == 0L) m.remove(account) else m[account] = amount
+        edit { putString("openingBalances", openingText(m)) }
     }
 
+    private fun openingText(m: Map<String, Long>) =
+        m.filterValues { it != 0L }.entries.joinToString("\n") { "${it.key}=${Money.toRupees(it.value)}" }
+
     /** The app keeps accounts in its database; this copy is what screens read. Repo keeps them the same. */
-    fun setAccountsAndOpening(list: List<String>, opening: Map<String, Double>) = edit {
+    fun setAccountsAndOpening(list: List<String>, opening: Map<String, Long>) = edit {
         putString("accounts", list.joinToString("|"))
-        putString("openingBalances", opening.filterValues { it != 0.0 }.entries.joinToString("\n") { "${it.key}=${it.value}" })
+        putString("openingBalances", openingText(opening))
     }
 
     fun setEmailSources(map: Map<String, String>) =

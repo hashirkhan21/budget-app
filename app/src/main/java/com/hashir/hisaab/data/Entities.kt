@@ -33,7 +33,8 @@ object TxnSource {
 )
 data class Txn(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
-    val amount: Double,
+    /** In paisa: Rs 250.50 is 25050. Whole numbers add up exactly. */
+    val amount: Long,
     val type: String = TxnType.EXPENSE,
     val categoryId: Long? = null,
     val account: String = "Cash",
@@ -59,8 +60,8 @@ data class Category(
     val name: String,
     val emoji: String,
     val color: Long,
-    /** Monthly budget for this category. 0 means no budget set. */
-    val budget: Double = 0.0,
+    /** Monthly budget for this category, in paisa. 0 means no budget set. */
+    val budget: Long = 0,
     val isIncome: Boolean = false,
     val sortOrder: Int = 0,
     /** The main category this one sits under, such as Office for "Office travel". Null when it has none. */
@@ -81,7 +82,8 @@ data class CategoryGroup(
 data class Recurring(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    val amount: Double,
+    /** In paisa. */
+    val amount: Long,
     val type: String = TxnType.EXPENSE,
     val categoryId: Long? = null,
     val account: String = "Cash",
@@ -151,7 +153,8 @@ data class DetectionEntry(
     val text: String,
     val at: Long = System.currentTimeMillis(),
     val hash: String,
-    val parsedAmount: Double? = null,
+    /** In paisa. */
+    val parsedAmount: Long? = null,
     val parsedType: String? = null,
     val txnId: String? = null,
 )
@@ -170,8 +173,9 @@ data class Goal(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val emoji: String = "🎯",
-    val target: Double,
-    val saved: Double = 0.0,
+    /** In paisa. */
+    val target: Long,
+    val saved: Long = 0,
     val targetDate: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val done: Boolean = false,
@@ -182,8 +186,9 @@ data class Goal(
 data class Debt(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val person: String,
-    val original: Double,
-    val remaining: Double,
+    /** In paisa. */
+    val original: Long,
+    val remaining: Long,
     /** True when they owe you, false when you owe them. */
     val theyOweMe: Boolean,
     val note: String = "",
@@ -200,14 +205,14 @@ data class Debt(
 data class Account(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    /** Starting amount, so the balance matches what the banking app shows. */
-    val opening: Double = 0.0,
+    /** Starting amount in paisa, so the balance matches what the banking app shows. */
+    val opening: Long = 0,
     /** 0 is the default account, picked first when you add something. */
     val sortOrder: Int = 0,
 )
 
 /** A sum per account, used for balances. */
-data class NameTotal(val name: String, val total: Double)
+data class NameTotal(val name: String, val total: Long)
 
 /** A payment you make often, offered as a one-tap shortcut when adding. */
 data class Template(
@@ -215,7 +220,7 @@ data class Template(
     val categoryId: Long?,
     val account: String,
     val type: String,
-    val amount: Double,
+    val amount: Long,
     val n: Int,
     val last: Long,
 )

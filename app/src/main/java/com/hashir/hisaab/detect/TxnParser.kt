@@ -8,7 +8,7 @@ package com.hashir.hisaab.detect
  */
 object TxnParser {
     /** [sure] is false when the message gave no clue which way the money went, so it waits for you to check. */
-    data class Parsed(val amount: Double, val isIncome: Boolean, val merchant: String, val sure: Boolean = true)
+    data class Parsed(val amount: Long, val isIncome: Boolean, val merchant: String, val sure: Boolean = true)
 
     private val opt = setOf(RegexOption.IGNORE_CASE)
 
@@ -105,21 +105,21 @@ object TxnParser {
         return Parsed(amount, isIncome, merchant(text, isIncome))
     }
 
-    private fun findAmount(text: String): Double? {
+    private fun findAmount(text: String): Long? {
         for (m in amountRe.findAll(text)) {
             val before = text.substring(maxOf(0, m.range.first - 22), m.range.first).lowercase()
             if ("bal" in before || "limit" in before || "available" in before || "avl" in before) continue
             val num = (m.groups[1]?.value ?: m.groups[2]?.value ?: continue).replace(",", "")
-            return num.toDoubleOrNull() ?: continue
+            return com.hashir.hisaab.data.Money.parse(num) ?: continue
         }
         return null
     }
 
-    private fun findBareAmount(text: String): Double? {
+    private fun findBareAmount(text: String): Long? {
         for (m in bareAmountRe.findAll(text)) {
             val before = text.substring(maxOf(0, m.range.first - 22), m.range.first).lowercase()
             if ("bal" in before || "limit" in before || "available" in before) continue
-            val v = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
+            val v = com.hashir.hisaab.data.Money.parse(m.groupValues[1]) ?: continue
             if (v > 0) return v
         }
         return null

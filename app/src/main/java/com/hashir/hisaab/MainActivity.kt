@@ -172,7 +172,7 @@ private fun AppRoot(incoming: MutableState<Intent?>) {
         when (i.action) {
             MainActivity.ACTION_QUICK_ADD -> {
                 val acc = i.getStringExtra("account") ?: prefs.accounts.firstOrNull() ?: "Cash"
-                ui.openTxn(Txn(amount = 0.0, account = acc), isNew = true)
+                ui.openTxn(Txn(amount = 0L, account = acc), isNew = true)
             }
             MainActivity.ACTION_ADD_TASK -> {
                 nav.goTab("tasks")

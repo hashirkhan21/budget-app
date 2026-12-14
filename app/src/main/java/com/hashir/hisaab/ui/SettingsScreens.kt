@@ -515,7 +515,7 @@ private fun CategoryDialog(c: Category, groups: List<CategoryGroup>, onDismiss: 
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = {
                 onSave(c.copy(name = name.trim(), emoji = emoji.ifBlank { "🏷️" }, color = color, isIncome = income,
-                    budget = if (income) 0.0 else Money.parse(budget) ?: 0.0, groupId = groupId))
+                    budget = if (income) 0L else Money.parse(budget) ?: 0L, groupId = groupId))
                 onDismiss()
             }) { Text("Save") }
         },
@@ -543,7 +543,7 @@ fun RecurringScreen(nav: NavHostController) {
         topBar = { BackBar("Recurring bills", { nav.popBackStack() }) },
         floatingActionButton = {
             FloatingActionButton(onClick = {
-                editing = Recurring(name = "", amount = 0.0, dayOfMonth = 1, account = prefs.accounts.firstOrNull() ?: "Cash")
+                editing = Recurring(name = "", amount = 0L, dayOfMonth = 1, account = prefs.accounts.firstOrNull() ?: "Cash")
             }) { Icon(Icons.Filled.Add, "New recurring bill") }
         },
     ) { pad ->
@@ -590,7 +590,7 @@ private fun RecurringDialog(
     var remind by rememberSaveable { mutableIntStateOf(r.remindDaysBefore) }
     var auto by rememberSaveable { mutableStateOf(r.autoAdd) }
     var active by rememberSaveable { mutableStateOf(r.active) }
-    val valid = name.isNotBlank() && (Money.parse(amount) ?: 0.0) > 0 && (day.toIntOrNull() ?: 0) in 1..31
+    val valid = name.isNotBlank() && (Money.parse(amount) ?: 0L) > 0 && (day.toIntOrNull() ?: 0) in 1..31
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (r.id == 0L) "New recurring bill" else "Edit recurring bill") },
@@ -634,7 +634,7 @@ private fun RecurringDialog(
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
-                onSave(r.copy(name = name.trim(), amount = Money.parse(amount) ?: 0.0, type = type, categoryId = catId,
+                onSave(r.copy(name = name.trim(), amount = Money.parse(amount) ?: 0L, type = type, categoryId = catId,
                     account = account, dayOfMonth = day.toInt().coerceIn(1, 31), remindDaysBefore = remind,
                     autoAdd = auto, active = active))
                 onDismiss()
@@ -669,7 +669,7 @@ fun AccountsScreen(nav: NavHostController) {
                 val i = prefs.accounts.indexOf(a)
                 ListItem(
                     headlineContent = { Text(a) },
-                    supportingContent = { Text("Balance " + Money.fmt(balances[a] ?: 0.0, prefs.currency)) },
+                    supportingContent = { Text("Balance " + Money.fmt(balances[a] ?: 0L, prefs.currency)) },
                     modifier = Modifier.clickable { setting = a },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -696,10 +696,10 @@ fun AccountsScreen(nav: NavHostController) {
         }
     }
     setting?.let { a ->
-        TextPrompt("How much is in $a right now?", formatPlain(balances[a] ?: 0.0), numeric = true,
+        TextPrompt("How much is in $a right now?", formatPlain(balances[a] ?: 0L), numeric = true,
             onDismiss = { setting = null }) { v ->
             val want = Money.parse(v) ?: return@TextPrompt
-            val counted = (balances[a] ?: 0.0) - (prefs.openingBalances[a] ?: 0.0)
+            val counted = (balances[a] ?: 0L) - (prefs.openingBalances[a] ?: 0L)
             scope.launch { repo.setOpening(a, want - counted) }
         }
     }
