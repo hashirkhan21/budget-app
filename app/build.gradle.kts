@@ -51,9 +51,10 @@ android {
         compose = true
     }
     lint {
-        // Lint gets its own CI step in a later build; it shouldn't block the release APK yet.
+        // Lint runs as its own CI step. Real errors stop the build; warnings go in the report.
         checkReleaseBuilds = false
-        abortOnError = false
+        abortOnError = true
+        warningsAsErrors = false
     }
 }
 
@@ -74,6 +75,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.5")
 
     implementation("androidx.room:room-runtime:2.6.1")

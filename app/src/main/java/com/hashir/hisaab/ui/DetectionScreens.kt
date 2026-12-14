@@ -1,0 +1,367 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.hashir.hisaab.ui
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavHostController
+import com.hashir.hisaab.BuildConfigShim
+import com.hashir.hisaab.data.Budgets
+import com.hashir.hisaab.data.Category
+import com.hashir.hisaab.data.CategoryGroup
+import com.hashir.hisaab.data.Money
+import com.hashir.hisaab.data.Prefs
+import com.hashir.hisaab.data.Recurring
+import com.hashir.hisaab.data.TxnType
+import com.hashir.hisaab.detect.Detector
+import com.hashir.hisaab.detect.ListenerHealth
+import com.hashir.hisaab.detect.TxnParser
+import com.hashir.hisaab.repo
+import com.hashir.hisaab.sync.Backup
+import com.hashir.hisaab.sync.SyncEngine
+import com.hashir.hisaab.sync.Workers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// ---------------- Detection ----------------
+
+@Composable
+fun DetectionScreen(nav: NavHostController) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs by repo.prefs.state.collectAsState()
+    val log by remember { repo.db.detection().recent() }.collectAsState(initial = emptyList())
+    val listenerOn = rememberOnResume { hasNotificationAccess(ctx) }
+    // Checked every two seconds while this screen is open, so Reconnect shows its result.
+    val connected by produceState(ListenerHealth.connected) {
+        while (true) { value = ListenerHealth.connected; delay(2000) }
+    }
+    var test by rememberSaveable { mutableStateOf("") }
+    var apps by remember(prefs.watchedApps) {
+        mutableStateOf(prefs.watchedApps.entries.joinToString("\n") { "${it.key}=${it.value}" })
+    }
+    var watchPkg by remember { mutableStateOf<String?>(null) }
+    var showRaw by rememberSaveable { mutableStateOf(false) }
+
+    Scaffold(topBar = { BackBar("Find payments", { nav.popBackStack() }) }) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad)) {
+            item {
+                val healthy = listenerOn && connected
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (healthy) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            when {
+                                !listenerOn -> "Notification reading is off"
+                                !connected -> "Access is on, but Android isn't sending notifications to Hisaab"
+                                else -> "Reading notifications"
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (listenerOn && !connected) {
+                            Text(
+                                "This usually happens after an update or when Xiaomi's battery saver closes the app. " +
+                                    "Tap Reconnect. If this card stays red, turn Hisaab off and on again under Notification access, " +
+                                    "and turn on Autostart.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Text(
+                                "Hisaab reads notifications only from the apps listed below, on the phone. It never logs in to your " +
+                                    "accounts and never sees your PIN or password.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        if (!listenerOn) {
+                            Text(
+                                "If the switch is greyed out: open App info for Hisaab, tap ⋮ at the top right, choose " +
+                                    "\"Allow restricted settings\", then come back and try again.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (listenerOn && !connected) Button(onClick = {
+                                ListenerHealth.nudge(ctx, reset = true)
+                                Toast.makeText(ctx, "Reconnecting…", Toast.LENGTH_SHORT).show()
+                            }) { Text("Reconnect") }
+                            val access = @Composable {
+                                Text(if (!listenerOn) "Turn on" else if (connected) "Change" else "Notification access")
+                            }
+                            if (listenerOn && !connected) OutlinedButton(onClick = { ctx.tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { access() }
+                            else Button(onClick = { ctx.tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { access() }
+                            if (!healthy) OutlinedButton(onClick = { nav.navigate("battery") }) { Text("Autostart") }
+                            if (!listenerOn) OutlinedButton(onClick = { ctx.tryStart(ctx.appDetails()) }) { Text("App info") }
+                        }
+                    }
+                }
+            }
+
+            item { SectionTitle("Last read from each app") }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    prefs.watchedApps.entries.distinctBy { it.value }.forEach { (pkg, account) ->
+                        val last = log.firstOrNull { it.sender == pkg }
+                        Text(
+                            "$account: " + (last?.let { Fmt.dayTime(ctx, it.at) } ?: "nothing in the last 30 days"),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        "SadaPay may not show a notification when you send money from inside its app, so there's nothing to read. " +
+                            "Use the widget's + SadaPay button for those.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+
+            item { SectionTitle("Test a message") }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    OutlinedTextField(test, { test = it }, label = { Text("Paste a payment notification or SMS") },
+                        minLines = 2, modifier = Modifier.fillMaxWidth())
+                    if (test.isNotBlank()) {
+                        val p = TxnParser.parse(test, fromWallet = true)
+                        Text(
+                            if (p == null) "Not recognised as a payment."
+                            else "${if (p.isIncome) "Received" else "Spent"} ${Money.fmt(p.amount, prefs.currency)}" +
+                                (if (p.merchant.isNotBlank()) (if (p.isIncome) " from " else " to ") + p.merchant else "") +
+                                (if (!p.sure) " (not sure which way, so it waits in your inbox)" else ""),
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+            }
+
+            item { SectionTitle("Apps to read") }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        prefs.watchedApps.values.distinct().joinToString(", ").ifEmpty { "No apps linked yet." },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(onClick = { nav.navigate("bankapps") }) { Text("Add or change banking apps") }
+                    TextButton(onClick = { showRaw = !showRaw }) { Text(if (showRaw) "Hide the list as text" else "Edit the list as text") }
+                    if (showRaw) {
+                        Text("One per line: app package = account name.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(apps, { apps = it }, minLines = 3, modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                        Row {
+                            TextButton(onClick = { repo.prefs.setWatchedApps(Prefs.parseApps(apps)); Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show() }) {
+                                Text("Save list")
+                            }
+                            TextButton(onClick = { apps = Prefs.DEFAULT_APPS }) { Text("Reset to default") }
+                        }
+                    }
+                }
+            }
+            item {
+                SwitchRow(
+                    "Learn mode",
+                    "Also logs notifications from other apps when they mention an amount, so you can add a missing bank app",
+                    prefs.learnMode,
+                ) { on -> repo.prefs.edit { putBoolean("learnMode", on) } }
+            }
+
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("What was read (last 30 days)", Modifier.weight(1f))
+                    if (log.isNotEmpty()) TextButton(onClick = { scope.launch { repo.db.detection().clear() } },
+                        modifier = Modifier.padding(end = 8.dp)) { Text("Clear") }
+                }
+            }
+            if (log.isEmpty()) item {
+                Text("Nothing yet. Payment notifications will show here as they arrive.",
+                    Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(log, key = { it.id }) { e ->
+                val watched = prefs.watchedApps.containsKey(e.sender)
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("${prefs.watchedApps[e.sender] ?: e.sender} · ${Fmt.dayTime(ctx, e.at)}",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(e.text, style = MaterialTheme.typography.bodySmall, maxLines = 6)
+                        Text(
+                            when {
+                                e.parsedAmount != null && e.txnId != null ->
+                                    "Added: ${if (e.parsedType == TxnType.INCOME) "received" else "spent"} ${Money.fmt(e.parsedAmount, prefs.currency)}"
+                                e.parsedAmount != null -> "Recognised, but it matched one already in the app"
+                                !watched -> "Not from a listed app"
+                                else -> "Not recognised as a payment"
+                            },
+                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                        )
+                        Row {
+                            TextButton(onClick = {
+                                val cm = ctx.getSystemService(ClipboardManager::class.java)
+                                cm.setPrimaryClip(ClipData.newPlainText("message", Detector.mask(e.text)))
+                                Toast.makeText(ctx, "Copied with long numbers hidden", Toast.LENGTH_SHORT).show()
+                            }) { Text("Copy") }
+                            TextButton(onClick = { test = e.text }) { Text("Test it") }
+                            if (!watched && e.source == "NOTIFICATION") TextButton(onClick = { watchPkg = e.sender }) { Text("Read this app") }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(32.dp)) }
+        }
+    }
+
+    watchPkg?.let { pkg ->
+        AlertDialog(
+            onDismissRequest = { watchPkg = null },
+            title = { Text("Which account is this app?") },
+            text = {
+                Column {
+                    Text(pkg, style = MaterialTheme.typography.bodySmall)
+                    prefs.accounts.forEach { a ->
+                        TextButton(onClick = {
+                            repo.prefs.setWatchedApps(prefs.watchedApps + (pkg to a)); watchPkg = null
+                        }) { Text(a) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { watchPkg = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+// ---------------- Xiaomi battery help ----------------
+
+@Composable
+fun BatteryHelpScreen(nav: NavHostController) {
+    val ctx = LocalContext.current
+    val notifOk = rememberOnResume { NotificationManagerCompat.from(ctx).areNotificationsEnabled() }
+    Scaffold(topBar = { BackBar("Reminders on time", { nav.popBackStack() }) }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "Hisaab doesn't run in the background. Android wakes it at each reminder's time and every few hours for the " +
+                    "Sheet sync, so it uses very little battery. Xiaomi's battery saver can still block it, so these four " +
+                    "settings make reminders dependable.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            HelpStep("1. Notifications", if (notifOk) "On" else "Off. Turn them on so reminders can show.", "Open notification settings") {
+                ctx.tryStart(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+            }
+            HelpStep("2. Autostart", "Turn on Autostart for Hisaab, so reminders come back after the phone restarts.", "Open Autostart") {
+                ctx.tryStart(
+                    Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+                    ctx.appDetails(),
+                )
+            }
+            HelpStep("3. Battery saver", "In App info > Battery saver (or Battery), choose \"No restrictions\" for Hisaab.", "Open App info") {
+                ctx.tryStart(ctx.appDetails())
+            }
+            HelpStep("4. Lock it in recent apps",
+                "Open recent apps, long-press Hisaab and tap the lock icon. This stops the cleaner from closing it.", null) {}
+            if (Build.VERSION.SDK_INT >= 31) {
+                HelpStep("If reminders are still late", "Check that \"Alarms and reminders\" is allowed for Hisaab.", "Open alarm setting") {
+                    ctx.tryStart(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")), ctx.appDetails())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelpStep(title: String, body: String, button: String?, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(body, style = MaterialTheme.typography.bodyMedium)
+            if (button != null) OutlinedButton(onClick = onClick) { Text(button) }
+        }
+    }
+}

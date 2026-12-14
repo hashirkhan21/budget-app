@@ -26,6 +26,34 @@ interface TxnDao {
     @Query("SELECT * FROM transactions WHERE deleted = 0 ORDER BY timestamp DESC")
     suspend fun allOnce(): List<Txn>
 
+    @Query("SELECT COUNT(*) FROM transactions WHERE deleted = 0")
+    fun count(): Flow<Int>
+
+    /**
+     * The transactions list with its filters and search done in the database, newest first, at most [limit] rows.
+     * [like] is the search wrapped in % with % and _ escaped by a backslash, or empty for no search.
+     * The amount is matched as typed, like 250.50, so a search for 250 finds 250.00 and 1250.00.
+     */
+    @Query("""SELECT * FROM transactions WHERE deleted = 0
+        AND (:type = 'ALL' OR type = :type)
+        AND (:account IS NULL OR account = :account OR toAccount = :account)
+        AND (:cat < 0 OR categoryId = :cat)
+        AND (:like = '' OR merchant LIKE :like ESCAPE '\' OR note LIKE :like ESCAPE '\'
+            OR categoryId IN (SELECT id FROM categories WHERE name LIKE :like ESCAPE '\')
+            OR printf('%d.%02d', ABS(amount) / 100, ABS(amount) % 100) LIKE :like ESCAPE '\')
+        ORDER BY timestamp DESC, id DESC LIMIT :limit""")
+    fun search(type: String, account: String?, cat: Long, like: String, limit: Int): Flow<List<Txn>>
+
+    @Query("""SELECT * FROM transactions WHERE deleted = 0
+        AND (:type = 'ALL' OR type = :type)
+        AND (:account IS NULL OR account = :account OR toAccount = :account)
+        AND (:cat < 0 OR categoryId = :cat)
+        AND (:like = '' OR merchant LIKE :like ESCAPE '\' OR note LIKE :like ESCAPE '\'
+            OR categoryId IN (SELECT id FROM categories WHERE name LIKE :like ESCAPE '\')
+            OR printf('%d.%02d', ABS(amount) / 100, ABS(amount) % 100) LIKE :like ESCAPE '\')
+        ORDER BY timestamp DESC, id DESC""")
+    suspend fun searchAll(type: String, account: String?, cat: Long, like: String): List<Txn>
+
     @Query("SELECT * FROM transactions WHERE deleted = 0 AND status = 'PENDING' ORDER BY timestamp DESC")
     fun pending(): Flow<List<Txn>>
 
