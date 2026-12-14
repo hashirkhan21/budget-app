@@ -95,4 +95,10 @@ class TxnParserTest {
     @Test fun feeBeforeTransfer() = spent("Fee Rs 25 charged on your transfer of Rs 5,000 to Ali", 5000.0)
     @Test fun amountAfterNumberedReference() = spent("Ref 778812 PKR 1,250.50 paid to KE", 1250.5)
     @Test fun balanceAfterAmountStillIgnored() = spent("Rs. 800 paid to Careem. Bal Rs. 12,000", 800.0)
+
+    @Test fun referenceIsRead() {
+        assertEquals("123456789", TxnParser.reference("You have sent Rs. 1,000.00 to Ali. TID: 123456789."))
+        assertEquals("FT2634812345", TxnParser.reference("PKR 5,000 debited. Ref No. FT2634812345"))
+        assertNull(TxnParser.reference("You sent Rs 500 to Ali"))
+    }
 }

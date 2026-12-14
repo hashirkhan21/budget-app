@@ -124,7 +124,10 @@ object Notifier {
         val where = if (t.merchant.isNotBlank()) " · ${t.merchant}" else ""
         post(ctx, 500_000, NotificationCompat.Builder(ctx, CH_DETECTED)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("$verb ${Money.fmt(t.amount, currency)} on ${t.account}")
+            .setContentTitle(
+                if (t.type == TxnType.TRANSFER) "Moved ${Money.fmt(t.amount, currency)} from ${t.account} to ${t.toAccount}"
+                else "$verb ${Money.fmt(t.amount, currency)} on ${t.account}"
+            )
             .setContentText("Tap to confirm$where")
             .setAutoCancel(true)
             .setContentIntent(openApp(ctx, "inbox", 5)))

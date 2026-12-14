@@ -92,14 +92,10 @@ class SyncEngine(private val repo: Repo) {
                     id = id,
                 )
                 if (t != null) imported++
-            } else if (repo.db.detection().seen("email|$id", 0L) == 0) {
-                // Keep a record instead of dropping it, so it shows in What was read and can be added by hand.
-                repo.db.detection().insert(
-                    DetectionEntry(
-                        source = TxnSource.EMAIL, sender = o.optString("account").ifBlank { "Email" }, text = raw,
-                        at = o.optLong("timestamp", System.currentTimeMillis()), hash = "email|$id", txnId = null,
-                    )
-                )
+                logEmail(id, o, raw, parsed?.amount ?: oldAmount,
+                    if (parsed?.isIncome ?: (o.optString("type") == TxnType.INCOME)) TxnType.INCOME else TxnType.EXPENSE, t?.id)
+            } else if (logEmail(id, o, raw, null, null, null)) {
+                // Kept instead of dropped, so it shows in What was read and can be added by hand.
                 unread++
             }
             ackIds.put(id)
@@ -114,6 +110,22 @@ class SyncEngine(private val repo: Repo) {
         sendEmailSources()
         autoBackup()
         return Result(dirty.size, imported, unread)
+    }
+
+    /**
+     * Records a bank email in What was read, like notifications and SMS, so it can be checked, added by hand,
+     * and matched by its transaction number. Returns false when it was already recorded.
+     */
+    private suspend fun logEmail(id: String, o: JSONObject, raw: String, amount: Long?, type: String?, txnId: String?): Boolean {
+        if (repo.db.detection().seen("email|$id", 0L) > 0) return false
+        repo.db.detection().insert(
+            DetectionEntry(
+                source = TxnSource.EMAIL, sender = o.optString("account").ifBlank { "Email" }, text = raw,
+                at = o.optLong("timestamp", System.currentTimeMillis()), hash = "email|$id",
+                parsedAmount = amount, parsedType = type, txnId = txnId,
+            )
+        )
+        return true
     }
 
     /**

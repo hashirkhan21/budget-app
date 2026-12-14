@@ -59,6 +59,15 @@ object TxnParser {
 
     fun looksLikeMoney(text: String) = amountRe.containsMatchIn(text)
 
+    private val refRe = Regex(
+        "\\b(?:tid|trx\\s*id|txn\\s*id|trans(?:action)?\\s*id|ref(?:erence)?(?:\\s*(?:no|number|#))?|rrn|stan)\\b\\.?\\s*[:#-]?\\s*([A-Z0-9]{6,24})\\b",
+        opt,
+    )
+
+    /** The transaction number an alert gives (TID, reference, RRN), uppercased, or null. Used to tell payments apart. */
+    fun reference(text: String): String? =
+        refRe.find(text)?.groupValues?.get(1)?.uppercase()?.takeIf { v -> v.any { it.isDigit() } }
+
     /** Safety and help lines banks add to real alerts, like "Never share your OTP" or "For queries call...". */
     private val footer = Regex(
         "\\b(never (?:share|disclose|ask)|do not (?:share|disclose)|don'?t (?:share|disclose)|will never|beware|" +

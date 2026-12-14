@@ -1,6 +1,8 @@
 package com.hashir.hisaab.data
 
 import android.content.Context
+import com.hashir.hisaab.detect.BankCatalog
+import com.hashir.hisaab.detect.TxnParser
 import com.hashir.hisaab.reminders.AlarmScheduler
 import com.hashir.hisaab.reminders.Notifier
 import com.hashir.hisaab.widget.HisaabWidget
@@ -217,7 +219,20 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         source: String, at: Long, rawText: String, id: String?, forcePending: Boolean,
     ): Txn? {
         if (id != null && db.txns().get(id) != null) return null
-        if (isDuplicate(amount, if (isIncome) TxnType.INCOME else TxnType.EXPENSE, account, source, at)) return null
+        val type = if (isIncome) TxnType.INCOME else TxnType.EXPENSE
+        val near = db.txns().findSimilarAll(amount, at - Dedupe.WINDOW, at + Dedupe.WINDOW)
+        val texts = if (near.isEmpty()) emptyMap() else db.detection().textsFor(near.map { it.id }).associate { it.txnId to it.text }
+        val incoming = Dedupe.Incoming(type, account, source, at, merchant, TxnParser.reference(rawText))
+        if (Dedupe.isDuplicate(near, texts.mapValues { TxnParser.reference(it.value) }, incoming)) return null
+        // The other half of a move between two of your own accounts: one transfer, not spending plus income.
+        Dedupe.transferPartner(near, texts, incoming, rawText, BankCatalog::mentions)?.let { other ->
+            val from = if (other.type == TxnType.EXPENSE) other.account else account
+            val to = if (other.type == TxnType.EXPENSE) account else other.account
+            saveTxn(other.copy(type = TxnType.TRANSFER, account = from, toAccount = to, categoryId = null,
+                merchant = "", status = TxnStatus.PENDING, dirty = true, updatedAt = System.currentTimeMillis()))
+            Notifier.detected(context, db.txns().get(other.id) ?: other, prefs.now.currency)
+            return null
+        }
 
         val cats = db.categories().allOnce()
         val catName = CategoryGuess.guess(merchant + " " + rawText, isIncome)
@@ -240,11 +255,6 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         return t
     }
 
-    private suspend fun isDuplicate(amount: Long, type: String, account: String, source: String, at: Long): Boolean =
-        Dedupe.isDuplicate(
-            db.txns().findSimilarAll(amount, at - Dedupe.WIDE, at + Dedupe.WIDE),
-            type, account, source, at,
-        )
 
     // ---------- Tasks ----------
 

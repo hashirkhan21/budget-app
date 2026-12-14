@@ -393,7 +393,7 @@ fun RecurringScreen(nav: NavHostController) {
     }
     editing?.let { r ->
         RecurringDialog(r, cats, prefs.accounts, onDismiss = { editing = null },
-            onSave = { scope.launch { repo.db.recurring().upsert(it) } },
+            onSave = { scope.launch { repo.db.recurring().upsert(com.hashir.hisaab.data.Budgets.startingBill(it, System.currentTimeMillis())) } },
             onDelete = { scope.launch { repo.db.recurring().delete(r) } })
     }
 }

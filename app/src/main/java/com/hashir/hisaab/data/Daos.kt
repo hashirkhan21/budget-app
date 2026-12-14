@@ -277,6 +277,8 @@ interface ReminderDao {
     suspend fun purge(before: Long)
 }
 
+data class TxnText(val txnId: String, val text: String)
+
 @Dao
 interface DetectionDao {
     @Query("SELECT * FROM detection_log WHERE hidden = 0 ORDER BY at DESC LIMIT 200")
@@ -295,6 +297,10 @@ interface DetectionDao {
 
     @Query("UPDATE detection_log SET hidden = 0 WHERE hidden = 1 AND id IN (:ids)")
     suspend fun unhideAll(ids: List<Long>)
+
+    /** The alert text behind each of these payments, for transaction numbers and transfer pairing. */
+    @Query("SELECT txnId, text FROM detection_log WHERE txnId IN (:ids)")
+    suspend fun textsFor(ids: List<String>): List<TxnText>
 
     @Query("SELECT id FROM detection_log WHERE hidden = 0")
     suspend fun visibleIds(): List<Long>

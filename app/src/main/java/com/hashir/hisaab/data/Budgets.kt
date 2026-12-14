@@ -90,4 +90,27 @@ object Calc {
         for (k in o2.indices) total = if (o2[k] == '+') total + n2[k + 1] else total - n2[k + 1]
         return Math.round(total * 100)
     }
+
+    /** A bill's due time, 9 AM on its day, in the month that [anyTimeInMonth] falls in (day 31 becomes the last day). */
+    fun dueInMonth(r: Recurring, anyTimeInMonth: Long): Long {
+        val x = Calendar.getInstance().apply { timeInMillis = anyTimeInMonth }
+        x.set(Calendar.DAY_OF_MONTH, r.dayOfMonth.coerceIn(1, x.getActualMaximum(Calendar.DAY_OF_MONTH)))
+        x.set(Calendar.HOUR_OF_DAY, 9); x.set(Calendar.MINUTE, 0); x.set(Calendar.SECOND, 0); x.set(Calendar.MILLISECOND, 0)
+        return x.timeInMillis
+    }
+
+    /**
+     * The due times a bill is owed for at [now]: this month's once it's due, and any of the two months
+     * before that were missed (the phone was off, say). A bill never added before (month 0) only gets this month's.
+     */
+    fun duesOwed(r: Recurring, now: Long): List<Long> = (2 downTo 0).mapNotNull { back ->
+        val m = Calendar.getInstance().apply { timeInMillis = now; set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, -back) }
+        val due = dueInMonth(r, m.timeInMillis)
+        val ym = Periods.yyyymm(due)
+        due.takeIf { it <= now && ym > r.lastAddedMonth && (r.lastAddedMonth != 0 || back == 0) }
+    }
+
+    /** A new bill whose day has already passed this month starts next month, so it doesn't repeat one you already paid. */
+    fun startingBill(r: Recurring, now: Long): Recurring =
+        if (r.id == 0L && r.lastAddedMonth == 0 && now >= dueInMonth(r, now)) r.copy(lastAddedMonth = Periods.yyyymm(now)) else r
 }

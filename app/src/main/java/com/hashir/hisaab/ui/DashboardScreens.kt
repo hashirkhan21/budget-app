@@ -111,14 +111,15 @@ fun DashboardScreen(nav: NavHostController) {
     val cur = prefs.currency
 
     val txns = all.filter { account == null || it.account == account }
-    // For the in-and-out chart: spending and transfers sent, against income and transfers received.
+    // For the in-and-out chart: spending against income. With one account picked, money moved out of it
+    // and into it counts too; across all accounts a move between your own accounts is neither.
     val moneyOut = all.filter {
         (it.type == TxnType.EXPENSE && (account == null || it.account == account)) ||
             (it.type == TxnType.TRANSFER && account != null && it.account == account)
     }
     val moneyIn = all.filter {
         (it.type == TxnType.INCOME && (account == null || it.account == account)) ||
-            (it.type == TxnType.TRANSFER && (account == null || it.toAccount == account))
+            (it.type == TxnType.TRANSFER && account != null && it.toAccount == account)
     }
     val spentList = txns.filter { it.type == TxnType.EXPENSE }
     val incomeList = txns.filter { it.type == TxnType.INCOME }

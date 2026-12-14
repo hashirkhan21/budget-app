@@ -13,6 +13,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.hashir.hisaab.HisaabApp
+import com.hashir.hisaab.data.Budgets
+import com.hashir.hisaab.data.Dedupe
 import com.hashir.hisaab.data.Periods
 import com.hashir.hisaab.data.Recurring
 import com.hashir.hisaab.data.Txn
@@ -131,6 +133,9 @@ object MonthlyRecap {
 }
 
 object RecurringRunner {
+    /** Bills added before December 2026 have random ids, so for those months the old name-and-time check still applies. */
+    private const val LEGACY_MONTH = 202612
+
     /** The app and the background job both run this, so only one run at a time may add bills. */
     private val lock = Mutex()
 
@@ -147,23 +152,32 @@ object RecurringRunner {
             val r = if (r0.categoryId != null && r0.categoryId !in catIds) r0.copy(categoryId = null) else r0
             var item = r
 
-            // Add this month's bill once its due time has passed.
-            val due = dueThisMonth(r, now)
-            val dueYm = Periods.yyyymm(due)
-            if (now >= due && item.lastAddedMonth != dueYm) {
-                if (repo.db.txns().recurringAddedAt(r.name, due) == 0) {
+            // Add each month's bill once its due time has passed, catching up on a month that was missed.
+            // The id is the bill and month, so it can never be added twice, and two bills with the same
+            // name are both added.
+            for (due in Budgets.duesOwed(r, now)) {
+                val dueYm = Periods.yyyymm(due)
+                val id = "bill-${r.id}-$dueYm"
+                val already = repo.db.txns().get(id) != null || repo.db.txns().recurringAddedAt(r.name, due) > 0 && dueYm <= LEGACY_MONTH
+                // A payment you already entered, or the bank's alert for it, counts as this bill.
+                val paid = Dedupe.isDuplicate(
+                    repo.db.txns().findSimilarAll(r.amount, due - Dedupe.BILL, due + Dedupe.BILL), emptyMap(),
+                    Dedupe.Incoming(r.type, r.account, TxnSource.RECURRING, due, r.name),
+                )
+                if (!already && !paid) {
                     repo.saveTxn(
                         Txn(
-                            amount = r.amount, type = r.type, categoryId = r.categoryId, account = r.account,
+                            id = id, amount = r.amount, type = r.type, categoryId = r.categoryId, account = r.account,
                             merchant = r.name, note = "Recurring", timestamp = due,
                             status = if (r.autoAdd) TxnStatus.CONFIRMED else TxnStatus.PENDING,
                             source = TxnSource.RECURRING,
                         )
                     )
-                    if (!r.autoAdd) Notifier.bill(ctx, r.id, "${r.name} is due today", "${Money.fmt(r.amount, cur)} is waiting in your inbox to confirm")
+                    if (!r.autoAdd) Notifier.bill(ctx, r.id, "${r.name} is due", "${Money.fmt(r.amount, cur)} is waiting in your inbox to confirm")
                 }
                 item = item.copy(lastAddedMonth = dueYm, lastRemindedMonth = maxOf(item.lastRemindedMonth, dueYm))
             }
+            val due = Budgets.dueInMonth(r, now)
 
             // Remind before the next due date, even when it falls early next month (a bill due on the 2nd
             // is reminded about on the 30th or 31st).
@@ -183,14 +197,5 @@ object RecurringRunner {
         return dueThisMonth(r, c.timeInMillis)
     }
 
-    fun dueThisMonth(r: Recurring, now: Long): Long {
-        val c = Calendar.getInstance().apply { timeInMillis = now }
-        val max = c.getActualMaximum(Calendar.DAY_OF_MONTH)
-        c.set(Calendar.DAY_OF_MONTH, r.dayOfMonth.coerceIn(1, max))
-        c.set(Calendar.HOUR_OF_DAY, 9)
-        c.set(Calendar.MINUTE, 0)
-        c.set(Calendar.SECOND, 0)
-        c.set(Calendar.MILLISECOND, 0)
-        return c.timeInMillis
-    }
+    fun dueThisMonth(r: Recurring, now: Long): Long = Budgets.dueInMonth(r, now)
 }
