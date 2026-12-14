@@ -101,4 +101,42 @@ class TxnParserTest {
         assertEquals("FT2634812345", TxnParser.reference("PKR 5,000 debited. Ref No. FT2634812345"))
         assertNull(TxnParser.reference("You sent Rs 500 to Ali"))
     }
+
+    // Review A10 to A12: real alerts with ad or warning words, money paid to you, and payments not done yet.
+    @Test fun realAlertWithLoginLineIsRead() {
+        val p = TxnParser.parse("Rs 1,200 debited from your A/C for Daraz. Log in to the app to see details")!!
+        assertEquals(120000L, p.amount); assertFalse(p.isIncome)
+    }
+
+    @Test fun billReminderThatSaysPaidIsRead() =
+        assertEquals(200000L, TxnParser.parse("Bill reminder: Rs 2,000 paid to K-Electric")!!.amount)
+
+    @Test fun billDueIsSkipped() = assertNull(TxnParser.parse("Your K-Electric bill of Rs 2,000 is due on 5 Jan"))
+
+    @Test fun reversalIsMoneyIn() {
+        val p = TxnParser.parse("Rs 5,000 credited against failed ATM transaction")!!
+        assertTrue(p.isIncome); assertEquals(500000L, p.amount)
+    }
+
+    @Test fun paidYouIsIncome() {
+        assertTrue(TxnParser.parse("Ali paid you Rs 500")!!.isIncome)
+        val p = TxnParser.parse("Rs 1,000 transferred to you by Sara Khan")!!
+        assertTrue(p.isIncome); assertEquals("Sara Khan", p.merchant)
+        assertTrue(TxnParser.parse("Ahmed sent Rs 1,000 to you")!!.isIncome)
+    }
+
+    @Test fun processingAndRequestsAreSkipped() {
+        assertNull(TxnParser.parse("Your transfer of Rs 3,000 to Ali is being processed"))
+        assertNull(TxnParser.parse("You received a request of Rs 500 from Ali"))
+    }
+
+    @Test fun adWithoutPaymentStillSkipped() =
+        assertNull(TxnParser.parse("Win Rs 50,000! Log in now and avail the discount", fromWallet = true))
+
+    @Test fun urduRupees() {
+        val p = TxnParser.parse("آپ نے 1,500 روپے علی کو بھیجے")!!
+        assertEquals(150000L, p.amount); assertFalse(p.isIncome)
+        assertTrue(TxnParser.parse("آپ کو 2,000 روپے موصول ہوئے")!!.isIncome)
+        assertTrue(TxnParser.looksLikeMoney("۵۰۰ روپے"))
+    }
 }

@@ -54,7 +54,9 @@ val LocalUi = staticCompositionLocalOf<UiState> { error("No UiState") }
 
 @Composable
 fun Editors(ui: UiState) {
-    ui.txn?.let { TxnEditor(it, ui.txnIsNew) { ui.txn = null } }
-    ui.task?.let { TaskEditor(it, ui.taskIsNew) { ui.task = null } }
-    ui.reminder?.let { ReminderEditor(it, ui.reminderIsNew) { ui.reminder = null } }
+    // Keyed on the item opened, so opening another one (like the widget's + while an edit is open)
+    // starts a fresh editor instead of keeping the last one's typed values.
+    ui.txn?.let { androidx.compose.runtime.key(System.identityHashCode(it)) { TxnEditor(it, ui.txnIsNew) { ui.txn = null } } }
+    ui.task?.let { androidx.compose.runtime.key(System.identityHashCode(it)) { TaskEditor(it, ui.taskIsNew) { ui.task = null } } }
+    ui.reminder?.let { androidx.compose.runtime.key(System.identityHashCode(it)) { ReminderEditor(it, ui.reminderIsNew) { ui.reminder = null } } }
 }

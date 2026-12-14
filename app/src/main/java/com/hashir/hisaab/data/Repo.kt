@@ -59,17 +59,33 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
     }
 
     suspend fun addAccount(name: String) {
-        val n = name.trim().replace("|", "")
+        val n = name.trim().replace("|", "").replace("=", "")
         val list = db.accounts().allOnce()
         if (n.isEmpty() || list.any { it.name.equals(n, true) }) return
         writeAccounts(list + Account(name = n))
     }
 
-    /** Takes the account off your list. Its past payments keep its name. */
-    suspend fun removeAccount(name: String) {
+    /**
+     * Takes the account off your list. Its past payments keep its name. Returns why it can't be removed,
+     * or null once it's gone. An account that still holds money, or that a monthly bill still uses, stays,
+     * so removing it never changes your total or leaves a bill posting to an account you can't see.
+     */
+    suspend fun removeAccount(name: String): String? {
         val list = db.accounts().allOnce()
-        if (list.size <= 1) return
+        if (list.size <= 1) return "You need at least one account."
+        val a = list.firstOrNull { it.name == name } ?: return null
+        val net = db.txns().netByAccountOnce().firstOrNull { it.name == name }?.total ?: 0L
+        val tin = db.txns().transfersInOnce().firstOrNull { it.name == name }?.total ?: 0L
+        val balance = a.opening + net + tin
+        if (balance != 0L) return "$name still holds ${Money.fmt(balance, prefs.now.currency)}. " +
+            "Move that money to another account, or set its balance to 0, so your total stays right. Or rename it instead."
+        val bills = db.recurring().activeOnce().filter { it.account == name }
+        if (bills.isNotEmpty()) return "${bills.joinToString { it.name }} still ${if (bills.size == 1) "uses" else "use"} $name. " +
+            "Move ${if (bills.size == 1) "that bill" else "those bills"} to another account first."
         writeAccounts(list.filter { it.name != name })
+        val sources = prefs.now.emailSources
+        if (sources.values.any { it == name }) prefs.setEmailSources(sources.filterValues { it != name })
+        return null
     }
 
     suspend fun makeDefaultAccount(name: String) {
@@ -88,7 +104,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
      * Returns false when the new name is empty or already used.
      */
     suspend fun renameAccount(old: String, newName: String): Boolean {
-        val n = newName.trim().replace("|", "")
+        val n = newName.trim().replace("|", "").replace("=", "")
         val list = db.accounts().allOnce()
         if (n.isEmpty() || n == old) return false
         if (list.any { it.name.equals(n, true) && !it.name.equals(old, true) }) return false
@@ -102,6 +118,9 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         }
         val apps = prefs.now.watchedApps
         if (apps.values.any { it == old }) prefs.setWatchedApps(apps.mapValues { if (it.value == old) n else it.value })
+        // Email payments name the account too, so they follow the new name instead of splitting the balance.
+        val sources = prefs.now.emailSources
+        if (sources.values.any { it == old }) prefs.setEmailSources(sources.mapValues { if (it.value == old) n else it.value })
         accountsToPrefs()
         return true
     }
@@ -384,7 +403,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
  * The Sheet, backups and the screens still show rupees.
  */
 object Money {
-    fun fromRupees(r: Double): Long = Math.round(r * 100)
+    fun fromRupees(r: Double): Long = Math.round(r * 100).coerceIn(-MAX, MAX)
     fun toRupees(paisa: Long): Double = paisa / 100.0
 
     fun fmt(paisa: Long, currency: String): String {
@@ -395,10 +414,13 @@ object Money {
         return (if (paisa < 0) "-" else "") + (if (currency.isEmpty()) s else "$currency $s")
     }
 
-    /** Reads "1,250.5" as 125050 paisa. Returns null if it isn't a number. */
+    /** The largest amount accepted, Rs 10 billion. Far bigger would make totals overflow and crash the app. */
+    const val MAX = 1_000_000_000_000L
+
+    /** Reads "1,250.5" as 125050 paisa. Returns null if it isn't a number or is over [MAX]. */
     fun parse(s: String): Long? = try {
         java.math.BigDecimal(s.replace(",", "").trim()).movePointRight(2)
-            .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact()
+            .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact().takeIf { kotlin.math.abs(it) <= MAX }
     } catch (_: Exception) { null }
 
     /** The amount as you'd type it: "250" or "250.50". */

@@ -479,6 +479,15 @@ fun AccountsScreen(nav: NavHostController) {
     val balances = Budgets.balances(prefs.accounts, prefs.openingBalances, net, tIn).toMap()
     var setting by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
+    var removeProblem by remember { mutableStateOf<String?>(null) }
+    removeProblem?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { removeProblem = null },
+            confirmButton = { TextButton(onClick = { removeProblem = null }) { Text("OK") } },
+            title = { Text("Can't remove this account yet") },
+            text = { Text(msg) },
+        )
+    }
     Scaffold(topBar = { BackBar("Accounts", { nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
@@ -497,7 +506,7 @@ fun AccountsScreen(nav: NavHostController) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (i > 0) TextButton(onClick = { scope.launch { repo.makeDefaultAccount(a) } }) { Text("Default") }
                             IconButton(onClick = { renaming = a }) { Icon(Icons.Filled.Edit, "Rename $a") }
-                            IconButton(onClick = { scope.launch { repo.removeAccount(a) } }, enabled = prefs.accounts.size > 1) {
+                            IconButton(onClick = { scope.launch { removeProblem = repo.removeAccount(a) } }, enabled = prefs.accounts.size > 1) {
                                 Icon(Icons.Filled.Delete, "Remove $a")
                             }
                         }

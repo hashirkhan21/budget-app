@@ -40,7 +40,14 @@ function doGet() {
 function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
+    // Guessing the secret word: after 20 wrong tries in 15 minutes, every request waits out the 15 minutes.
+    const cache = CacheService.getScriptCache();
+    const misses = Number(cache.get('wrongWord') || 0);
+    if (misses >= 20) {
+      return out({ ok: false, error: 'Too many wrong secret words were tried. Wait 15 minutes, then try again.' });
+    }
     if (String(body.token) !== TOKEN || TOKEN === 'change-this-secret-word') {
+      cache.put('wrongWord', String(misses + 1), 900);
       return out({ ok: false, error: 'The secret word does not match the script. Check TOKEN in the script and in the app.' });
     }
     const lock = LockService.getScriptLock();
@@ -164,6 +171,8 @@ const BACKUP_PREVIOUS = 'Backup (previous)';
 const BACKUP_SAVING = 'Backup (saving)';
 
 function saveBackup(rows, at, device) {
+  // The app always sends at least its settings, so an empty backup is a mistake and never replaces a real one.
+  if (!rows || !rows.length) return { ok: false, error: 'An empty backup was not saved.' };
   // doPost already holds the script lock, so two saves can't run at once.
   {
     const ss = SpreadsheetApp.getActiveSpreadsheet();

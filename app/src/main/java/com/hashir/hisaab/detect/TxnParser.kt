@@ -12,12 +12,35 @@ object TxnParser {
 
     private val opt = setOf(RegexOption.IGNORE_CASE)
 
-    /** Messages that mention money but aren't a completed payment. */
+    /** Messages that mention money but aren't a completed payment, wherever the words appear. */
     private val skip = Regex(
-        "\\b(otp|one[- ]?time|verification code|passcode|do not share|never share|log ?in|sign ?in|" +
-            "failed|unsuccessful|declined|insufficient|request(?:ed)? (?:money|payment)|requesting|" +
-            "offer|avail(?!\\.?\\s*(?:limit|lmt|bal))|win|chance|discount|promo|cashback upto|limited time|due date|bill is due|reminder)\\b",
+        "\\b(otp|one[- ]?time (?:password|pin|code)|verification code|passcode|" +
+            "failed|unsuccessful|declined|insufficient|request(?:ed)? (?:money|payment)|requesting|(?:a |money |payment )request (?:of|for)|" +
+            "being processed|in process|under process|is pending|will be (?:debited|credited|deducted)|" +
+            "to be paid|pay by|payable|is due|due on|due date|bill is due)\\b",
         opt
+    )
+
+    /** Words that make a message look like an ad or a warning, but only count when nothing says a payment went through. */
+    private val softSkip = Regex(
+        "\\b(do not share|never share|log ?in|sign ?in|offer|avail(?!\\.?\\s*(?:limit|lmt|bal))|win|chance|discount|promo|" +
+            "cashback upto|limited time|reminder|scheduled)\\b",
+        opt
+    )
+
+    /** Signs that a payment really happened, which outweigh [softSkip]. */
+    private val done = Regex(
+        "\\b(debited|credited|deducted|received|completed|has been (?:sent|paid|transferred|added)|successful(?:ly)?|" +
+            "you (?:have )?(?:sent|paid)|(?:was |been |is )?paid|sent you|transferred)\\b",
+        opt
+    )
+
+    /** A failed payment put back is money in, not a failure to skip. */
+    private val reversal = Regex("\\b(reversed|reversal|refunded|credited (?:back|against)|returned to your)\\b", opt)
+
+    /** Phrases where someone else paid you, which read like spending word by word. */
+    private val toYou = Regex(
+        "\\b(?:paid you|sent you|transferred to you|to you by|sent (?:rs\\.?|pkr)?\\s*[0-9][0-9,.]*\\s*(?:rs|pkr)?\\s*to you)\\b", opt
     )
 
     private val amountRe = Regex(
@@ -57,7 +80,22 @@ object TxnParser {
         "credited to your", "sent you", "has sent you", "added to your",
     )
 
-    fun looksLikeMoney(text: String) = amountRe.containsMatchIn(text)
+    fun looksLikeMoney(text: String) = amountRe.containsMatchIn(urdu(text))
+
+    /** Urdu alerts: "روپے" and "روپیہ" read as Rs, and a few Urdu words for sent and received are added in English. */
+    private val urduWords = listOf(
+        "روپے" to " Rs ", "روپیہ" to " Rs ", "روپئے" to " Rs ",
+        "بھیجے" to " sent ", "بھیج دیے" to " sent ", "ادا" to " paid ", "کٹوتی" to " deducted ", "نکالے" to " withdrawn ",
+        "موصول" to " received ", "وصول" to " received ", "جمع" to " deposited ",
+    )
+
+    private fun urdu(text: String): String {
+        if (text.none { it in '\u0600'..'\u06FF' }) return text
+        var t = text.map { c -> if (c in '\u06F0'..'\u06F9') '0' + (c - '\u06F0') else if (c in '\u0660'..'\u0669') '0' + (c - '\u0660') else c }
+            .joinToString("")
+        for ((u, e) in urduWords) t = t.replace(u, e)
+        return t
+    }
 
     private val refRe = Regex(
         "\\b(?:tid|trx\\s*id|txn\\s*id|trans(?:action)?\\s*id|ref(?:erence)?(?:\\s*(?:no|number|#))?|rrn|stan)\\b\\.?\\s*[:#-]?\\s*([A-Z0-9]{6,24})\\b",
@@ -92,10 +130,14 @@ object TxnParser {
      * for you to check rather than dropped.
      */
     fun parse(raw: String, fromWallet: Boolean = false): Parsed? {
-        val text = withoutFooters(raw).replace(Regex("\\s+"), " ")
-        if (skip.containsMatchIn(text)) return null
+        val text = withoutFooters(urdu(raw)).replace(Regex("\\s+"), " ")
+        val reversed = reversal.containsMatchIn(text)
+        if (!reversed && skip.containsMatchIn(text)) return null
+        if (softSkip.containsMatchIn(text) && !done.containsMatchIn(text) && !reversed) return null
         val amount = findAmount(text) ?: (if (fromWallet) findBareAmount(text) else null) ?: return null
         if (amount <= 0) return null
+        if (reversed) return Parsed(amount, true, merchant(text, true))
+        if (toYou.containsMatchIn(text)) return Parsed(amount, true, merchant(text, true).ifBlank { byName(text) })
 
         val lower = text.lowercase().replace('\u2019', '\'')
             .replace("credit card", "creditcard")
@@ -169,6 +211,11 @@ object TxnParser {
             "transaction|txn|tid|id|dated|date|through|in|of|rs|pkr)\\b|[.,;:()\\[\\]|]",
         opt
     )
+
+    /** The payer in "transferred to you by Ali Khan". */
+    private fun byName(text: String): String =
+        Regex("\\bby\\s+([A-Za-z][A-Za-z&'\\- ]{1,40})", opt).find(text)?.groupValues?.get(1)
+            ?.let { n -> stops.find(" $n")?.let { " $n".substring(0, it.range.first) } ?: n }?.trim()?.take(30).orEmpty()
 
     private fun merchant(text: String, isIncome: Boolean): String {
         val lead = if (isIncome) "from" else "(?:to|at)"

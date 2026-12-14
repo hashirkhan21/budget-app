@@ -34,19 +34,15 @@ class SmsReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun accountFor(sender: String, text: String, accounts: List<String>): String? {
+    internal fun accountFor(sender: String, text: String, accounts: List<String>): String? {
         val s = "$sender $text".lowercase()
         // Your own accounts first, so a bank you added (like HBL) gets its SMS.
         // The sender's name (like "HBL") decides first, then the message text.
-        val byLength = accounts.sortedByDescending { it.length }
-        byLength.firstOrNull { BankCatalog.mentions(sender, it) }?.let { return it }
-        byLength.firstOrNull { BankCatalog.mentions(text, it) }?.let { return it }
+        val known = (accounts + listOf("SadaPay", "NayaPay", "Easypaisa", "JazzCash", "UBL")).distinct()
+        known.sortedByDescending { it.length }.firstOrNull { BankCatalog.mentions(sender, it) }?.let { return it }
+        // Then the message: the account named as yours ("from your HBL A/C"), not where the money went ("to SadaPay").
+        BankCatalog.accountInText(text.replace(Regex("jazz cash", RegexOption.IGNORE_CASE), "JazzCash"), known)?.let { return it }
         return when {
-            "sadapay" in s -> "SadaPay"
-            "nayapay" in s -> "NayaPay"
-            "easypaisa" in s -> "Easypaisa"
-            "jazzcash" in s || "jazz cash" in s -> "JazzCash"
-            Regex("\\bubl\\b").containsMatchIn(s) -> "UBL"
             Regex("\\b(a/c|acct|account|wallet|debited|credited|ibft|raast)\\b").containsMatchIn(s) -> "Bank"
             else -> null
         }

@@ -57,6 +57,14 @@ object Workers {
         wm.enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.KEEP, daily)
     }
 
+    /** Refreshes the widget just after the budget month turns over, so it doesn't show last month for hours. */
+    fun scheduleWidgetAt(ctx: Context, at: Long) {
+        val req = OneTimeWorkRequestBuilder<WidgetWorker>()
+            .setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0) + 60_000L, TimeUnit.MILLISECONDS)
+            .build()
+        WorkManager.getInstance(ctx).enqueueUniqueWork("widget-month", ExistingWorkPolicy.REPLACE, req)
+    }
+
     fun syncNow(ctx: Context) {
         val req = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -198,4 +206,14 @@ object RecurringRunner {
     }
 
     fun dueThisMonth(r: Recurring, now: Long): Long = Budgets.dueInMonth(r, now)
+}
+
+/** Redraws the widget when a new budget month starts. */
+class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        com.hashir.hisaab.widget.HisaabWidget.refresh(applicationContext)
+        val day = (applicationContext as HisaabApp).repo.prefs.now.startOfMonthDay
+        Workers.scheduleWidgetAt(applicationContext, Periods.period(0, day).end)
+        return Result.success()
+    }
 }

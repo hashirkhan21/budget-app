@@ -198,18 +198,30 @@ class SyncEngine(private val repo: Repo) {
                 TxnType.TRANSFER -> TxnType.TRANSFER
                 else -> TxnType.EXPENSE
             }
+            val amount = Money.fromRupees(o.optDouble("amount", 0.0))
+            val at = o.optLong("timestamp", System.currentTimeMillis())
+            val account = o.optString("account", "Cash")
+            val source = o.optString("source", TxnSource.MANUAL)
+            val merchant = o.optString("merchant")
+            // A payment this phone already picked up again from a notification since the reinstall isn't added twice.
+            val near = repo.db.txns().findSimilarAll(amount, at - com.hashir.hisaab.data.Dedupe.WINDOW, at + com.hashir.hisaab.data.Dedupe.WINDOW)
+            if (com.hashir.hisaab.data.Dedupe.isDuplicate(near, emptyMap(),
+                    com.hashir.hisaab.data.Dedupe.Incoming(type, account, source, at, merchant))) continue
+            // A category renamed since is matched by the payee's usual category instead of being left empty.
+            val catId = if (type == TxnType.TRANSFER) null
+                else cats.firstOrNull { it.name.equals(catName, true) && it.isIncome == (type == TxnType.INCOME) }?.id
+                    ?: repo.learnedCategory(merchant, type == TxnType.INCOME)
             val t = Txn(
                 id = id,
-                amount = Money.fromRupees(o.optDouble("amount", 0.0)),
+                amount = amount,
                 type = type,
-                categoryId = if (type == TxnType.TRANSFER) null
-                    else cats.firstOrNull { it.name.equals(catName, true) && it.isIncome == (type == TxnType.INCOME) }?.id,
+                categoryId = catId,
                 toAccount = o.optString("toAccount"),
-                account = o.optString("account", "Cash"),
-                merchant = o.optString("merchant"),
+                account = account,
+                merchant = merchant,
                 note = o.optString("note"),
-                timestamp = o.optLong("timestamp", System.currentTimeMillis()),
-                source = o.optString("source", TxnSource.MANUAL),
+                timestamp = at,
+                source = source,
                 dirty = false,
             )
             repo.db.txns().insertIgnore(t)

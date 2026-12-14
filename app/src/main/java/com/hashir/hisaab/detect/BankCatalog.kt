@@ -54,9 +54,30 @@ object BankCatalog {
     }
 
     /** True when an account name appears as a word in this text, like "HBL" in an SMS from HBL. */
-    fun mentions(text: String, account: String): Boolean {
+    fun mentions(text: String, account: String): Boolean = mentionsAt(text, account).isNotEmpty()
+
+    /** Where an account name appears as a word in this text. */
+    fun mentionsAt(text: String, account: String): List<Int> {
         val key = account.lowercase().trim()
-        if (key.length < 3 || key == "cash") return false
-        return Regex("(?<![a-z])" + Regex.escape(key) + "(?![a-z])").containsMatchIn(text.lowercase())
+        if (key.length < 3 || key == "cash") return emptyList()
+        return Regex("(?<![a-z])" + Regex.escape(key) + "(?![a-z])").findAll(text.lowercase()).map { it.range.first }.toList()
+    }
+
+    private val toBefore = Regex("\\b(?:to|into|towards|beneficiary|receiver|recipient)\\b[^.]{0,12}$")
+    private val ownBefore = Regex("\\b(?:your|from|ur)\\b[^.]{0,12}$")
+
+    /**
+     * Which of your accounts a message is about, going by its text. In "transferred from your HBL A/C to
+     * SadaPay", HBL is yours and SadaPay is where the money went, so an account named right after "your" or
+     * "from" wins, and one named only after "to" is passed over. Null when no account fits.
+     */
+    fun accountInText(text: String, accounts: List<String>): String? {
+        val lower = text.lowercase()
+        val hits = accounts.sortedByDescending { it.length }.flatMap { a -> mentionsAt(lower, a).map { a to it } }
+        if (hits.isEmpty()) return null
+        fun before(at: Int) = lower.substring(maxOf(0, at - 24), at)
+        hits.filter { ownBefore.containsMatchIn(before(it.second)) && !toBefore.containsMatchIn(before(it.second)) }
+            .minByOrNull { it.second }?.let { return it.first }
+        return hits.sortedBy { it.second }.firstOrNull { !toBefore.containsMatchIn(before(it.second)) }?.first
     }
 }

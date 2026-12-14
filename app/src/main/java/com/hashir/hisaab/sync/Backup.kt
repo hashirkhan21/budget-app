@@ -140,10 +140,10 @@ class Backup(private val repo: Repo) {
         val debts = list("debt", Codec::readDebt)
         val txns = list("txn", Codec::readTxn)
 
-        // Alarms belong to the items being replaced, so they go first.
+        // Everything is read before anything changes, so a bad backup leaves the app as it was.
         val ctx = com.hashir.hisaab.HisaabApp.instance
-        b.tasks().forEach { AlarmScheduler.cancelTask(ctx, it.id) }
-        b.reminders().forEach { AlarmScheduler.cancelReminder(ctx, it.id) }
+        val oldTasks = b.tasks()
+        val oldReminders = b.reminders()
 
         db.withTransaction {
             b.clearTxns(); b.clearRules(); b.clearCategories(); b.clearGroups(); b.clearRecurring()
@@ -155,13 +155,18 @@ class Backup(private val repo: Repo) {
             db.accounts().clear()
             db.accounts().insertAll(accounts)
         }
+        // The old items' alarms go once the new ones are in; rescheduleAll below sets the restored ones.
+        oldTasks.forEach { AlarmScheduler.cancelTask(ctx, it.id) }
+        oldReminders.forEach { AlarmScheduler.cancelReminder(ctx, it.id) }
         if (cats.isEmpty()) repo.seedIfEmpty()
-        f.tables["settings"]?.firstOrNull()?.let { Codec.applySettings(repo.prefs, it) }
+        var problem: String? = null
+        f.tables["settings"]?.firstOrNull()?.let {
+            try { Codec.applySettings(repo.prefs, it) } catch (e: Exception) { problem = "Your settings couldn't be read from the backup, so they stayed as they were." }
+        }
         repo.ensureAccounts()
         repo.upgradeDefaults()
         var n = txns.size
-        var problem: String? = null
-        try { n += SyncEngine(repo).restore() } catch (e: Exception) { problem = e.message ?: e.javaClass.simpleName }
+        try { n += SyncEngine(repo).restore() } catch (e: Exception) { problem = listOfNotNull(problem, e.message ?: e.javaClass.simpleName).joinToString(" ") }
         repo.rescheduleAll()
         HisaabWidget.refresh(ctx)
         // The app now matches that backup, so it counts as this phone's latest; the next change backs up again.

@@ -35,4 +35,14 @@ class BankCatalogTest {
         assertFalse(BankCatalog.mentions("You paid at HBLX store", "HBL"))
         assertFalse(BankCatalog.mentions("Cash withdrawal", "Cash"))
     }
+
+    private val accs = listOf("Cash", "SadaPay", "NayaPay", "HBL", "UBL")
+
+    @Test fun smsAccountIsTheSenderSideNotTheReceiver() {
+        assertEquals("HBL", BankCatalog.accountInText("Rs 5,000 transferred from your HBL A/C to SadaPay 0300xxxx", accs))
+        assertEquals("SadaPay", BankCatalog.accountInText("Rs 5,000 received in your SadaPay from HBL", accs))
+        assertEquals("UBL", BankCatalog.accountInText("Rs 900 sent to NayaPay wallet. UBL", accs))
+        assertNull(BankCatalog.accountInText("Rs 900 sent to NayaPay wallet", accs))
+        assertNull(BankCatalog.accountInText("Your double public Rs 900", accs))
+    }
 }
