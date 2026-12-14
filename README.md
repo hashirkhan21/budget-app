@@ -8,6 +8,7 @@ A personal Android app for a Redmi Note 13: budget tracker with Google Sheet syn
 - **Privacy:** the app's database is encrypted on the phone, Android cloud backup is off, and app lock (fingerprint or screen lock) also hides amounts on the widget.
 - **Tasks:** quick to-dos, due dates, times, priorities, repeats, reminders.
 - **Reminders:** a notification at the time you pick, with Done and Snooze.
+- **Look:** a burgundy and brass theme on warm cream, with a matching dark mode, icon and widget.
 - **Extras:** home screen widget.
 - **Battery:** no background service. Exact alarms for reminders, WorkManager for sync.
 
