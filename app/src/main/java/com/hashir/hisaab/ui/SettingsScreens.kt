@@ -70,6 +70,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -158,7 +159,7 @@ private fun SwitchRow(title: String, sub: String?, checked: Boolean, onChange: (
 
 @Composable
 private fun TextPrompt(title: String, initial: String, numeric: Boolean = false, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var v by remember { mutableStateOf(initial) }
+    var v by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -360,6 +361,7 @@ fun CategoriesScreen(nav: NavHostController) {
                 scope.launch {
                     repo.db.categories().clearFromTxns(c.id, System.currentTimeMillis())
                     repo.db.rules().deleteForCategory(c.id)
+                    repo.db.recurring().unlinkCategory(c.id)
                     repo.db.categories().delete(c)
                 }
             })
@@ -395,9 +397,9 @@ private fun GroupDialog(
     g: CategoryGroup, cats: List<Category>, onDismiss: () -> Unit,
     onSave: (CategoryGroup, Set<Long>) -> Unit, onDelete: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(g.name) }
-    var emoji by remember { mutableStateOf(g.emoji) }
-    var color by remember { mutableStateOf(g.color) }
+    var name by rememberSaveable { mutableStateOf(g.name) }
+    var emoji by rememberSaveable { mutableStateOf(g.emoji) }
+    var color by rememberSaveable { mutableStateOf(g.color) }
     var linked by remember { mutableStateOf(cats.filter { g.id != 0L && it.groupId == g.id }.map { it.id }.toSet()) }
     var askDelete by remember { mutableStateOf(false) }
     AlertDialog(
@@ -454,12 +456,12 @@ private fun GroupDialog(
 
 @Composable
 private fun CategoryDialog(c: Category, groups: List<CategoryGroup>, onDismiss: () -> Unit, onSave: (Category) -> Unit, onDelete: () -> Unit) {
-    var name by remember { mutableStateOf(c.name) }
-    var emoji by remember { mutableStateOf(c.emoji) }
-    var budget by remember { mutableStateOf(if (c.budget > 0) formatPlain(c.budget) else "") }
-    var color by remember { mutableStateOf(c.color) }
-    var income by remember { mutableStateOf(c.isIncome) }
-    var groupId by remember { mutableStateOf(c.groupId) }
+    var name by rememberSaveable { mutableStateOf(c.name) }
+    var emoji by rememberSaveable { mutableStateOf(c.emoji) }
+    var budget by rememberSaveable { mutableStateOf(if (c.budget > 0) formatPlain(c.budget) else "") }
+    var color by rememberSaveable { mutableStateOf(c.color) }
+    var income by rememberSaveable { mutableStateOf(c.isIncome) }
+    var groupId by rememberSaveable { mutableStateOf(c.groupId) }
     var askDelete by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -572,15 +574,15 @@ private fun RecurringDialog(
     r: Recurring, cats: List<Category>, accounts: List<String>,
     onDismiss: () -> Unit, onSave: (Recurring) -> Unit, onDelete: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(r.name) }
-    var amount by remember { mutableStateOf(if (r.amount > 0) formatPlain(r.amount) else "") }
-    var type by remember { mutableStateOf(r.type) }
-    var catId by remember { mutableStateOf(r.categoryId) }
-    var account by remember { mutableStateOf(r.account) }
-    var day by remember { mutableStateOf(r.dayOfMonth.toString()) }
-    var remind by remember { mutableIntStateOf(r.remindDaysBefore) }
-    var auto by remember { mutableStateOf(r.autoAdd) }
-    var active by remember { mutableStateOf(r.active) }
+    var name by rememberSaveable { mutableStateOf(r.name) }
+    var amount by rememberSaveable { mutableStateOf(if (r.amount > 0) formatPlain(r.amount) else "") }
+    var type by rememberSaveable { mutableStateOf(r.type) }
+    var catId by rememberSaveable { mutableStateOf(r.categoryId) }
+    var account by rememberSaveable { mutableStateOf(r.account) }
+    var day by rememberSaveable { mutableStateOf(r.dayOfMonth.toString()) }
+    var remind by rememberSaveable { mutableIntStateOf(r.remindDaysBefore) }
+    var auto by rememberSaveable { mutableStateOf(r.autoAdd) }
+    var active by rememberSaveable { mutableStateOf(r.active) }
     val valid = name.isNotBlank() && (Money.parse(amount) ?: 0.0) > 0 && (day.toIntOrNull() ?: 0) in 1..31
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -640,7 +642,7 @@ private fun RecurringDialog(
 @Composable
 fun AccountsScreen(nav: NavHostController) {
     val prefs by repo.prefs.state.collectAsState()
-    var newName by remember { mutableStateOf("") }
+    var newName by rememberSaveable { mutableStateOf("") }
     val net by remember { repo.db.txns().netByAccount() }.collectAsState(initial = emptyList())
     val tIn by remember { repo.db.txns().transfersIn() }.collectAsState(initial = emptyList())
     val balances = Budgets.balances(prefs.accounts, prefs.openingBalances, net, tIn).toMap()
@@ -699,8 +701,8 @@ fun SheetSetupScreen(nav: NavHostController) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs by repo.prefs.state.collectAsState()
-    var url by remember { mutableStateOf(prefs.sheetUrl) }
-    var token by remember { mutableStateOf(prefs.sheetToken) }
+    var url by rememberSaveable { mutableStateOf(prefs.sheetUrl) }
+    var token by rememberSaveable { mutableStateOf(prefs.sheetToken) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
 
@@ -789,7 +791,7 @@ fun DetectionScreen(nav: NavHostController) {
     val connected by produceState(ListenerHealth.connected) {
         while (true) { value = ListenerHealth.connected; delay(2000) }
     }
-    var test by remember { mutableStateOf("") }
+    var test by rememberSaveable { mutableStateOf("") }
     var apps by remember(prefs.watchedApps) {
         mutableStateOf(prefs.watchedApps.entries.joinToString("\n") { "${it.key}=${it.value}" })
     }
@@ -837,7 +839,7 @@ fun DetectionScreen(nav: NavHostController) {
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (listenerOn && !connected) Button(onClick = {
-                                ListenerHealth.nudge(ctx, force = true)
+                                ListenerHealth.nudge(ctx, reset = true)
                                 Toast.makeText(ctx, "Reconnecting…", Toast.LENGTH_SHORT).show()
                             }) { Text("Reconnect") }
                             val access = @Composable {

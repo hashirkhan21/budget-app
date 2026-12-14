@@ -51,7 +51,7 @@ class HisaabWidget : AppWidgetProvider() {
             val cats = repo.db.categories().allOnce()
             val spent = txns.filter { it.type == TxnType.EXPENSE }.sumOf { it.amount }
             val carry = Budgets.carry(cats, repo.db.txns().confirmedBetweenOnce(prev.start, prev.end), p.rollover)
-            val budget = cats.filter { !it.isIncome }.sumOf { (it.budget + (carry[it.id] ?: 0.0)).coerceAtLeast(0.0) }
+            val budget = Budgets.total(cats, carry)
             val left = budget - spent
             val daysLeft = ((period.end - System.currentTimeMillis()) / 86_400_000L).toInt() + 1
 

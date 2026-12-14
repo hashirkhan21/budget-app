@@ -47,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import com.hashir.hisaab.data.Budgets
 import com.hashir.hisaab.data.Debt
 import com.hashir.hisaab.data.Goal
 import com.hashir.hisaab.data.Money
@@ -117,7 +119,8 @@ fun ReportsScreen(nav: NavHostController) {
     val daysGone = ((System.currentTimeMillis() - now.start) / 86_400_000L + 1).coerceAtLeast(1)
     val daysAll = ((now.end - now.start) / 86_400_000L).coerceAtLeast(1)
     val forecast = spentNow / daysGone * daysAll
-    val budget = cats.filter { !it.isIncome }.sumOf { it.budget }
+    // The same budget Home shows: with rollover on, last month's leftover is included.
+    val budget = Budgets.total(cats, Budgets.carry(cats, txns.filter { it.timestamp >= prev.start && it.timestamp < prev.end }, prefs.rollover))
     val avgSpend = monthly.dropLast(1).map { it.second }.filter { it > 0 }.average().takeIf { !it.isNaN() }
 
     val a = thisM.groupBy { it.categoryId }.mapValues { e -> e.value.sumOf { it.amount } }
@@ -281,11 +284,11 @@ private fun monthsUntil(date: Long): Int {
 @Composable
 private fun GoalDialog(g: Goal, cur: String, onDismiss: () -> Unit, onSave: (Goal) -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
-    var name by remember { mutableStateOf(g.name) }
-    var emoji by remember { mutableStateOf(g.emoji) }
-    var target by remember { mutableStateOf(if (g.target > 0) formatPlain(g.target) else "") }
-    var saved by remember { mutableStateOf(if (g.saved > 0) formatPlain(g.saved) else "") }
-    var date by remember { mutableStateOf(g.targetDate) }
+    var name by rememberSaveable { mutableStateOf(g.name) }
+    var emoji by rememberSaveable { mutableStateOf(g.emoji) }
+    var target by rememberSaveable { mutableStateOf(if (g.target > 0) formatPlain(g.target) else "") }
+    var saved by rememberSaveable { mutableStateOf(if (g.saved > 0) formatPlain(g.saved) else "") }
+    var date by rememberSaveable { mutableStateOf(g.targetDate) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (g.id == 0L) "New goal" else "Edit goal") },
@@ -325,7 +328,7 @@ private fun GoalDialog(g: Goal, cur: String, onDismiss: () -> Unit, onSave: (Goa
 
 @Composable
 private fun AmountDialog(title: String, hint: String?, allowNegative: Boolean = false, initial: String = "", onDismiss: () -> Unit, onSave: (Double) -> Unit) {
-    var v by remember { mutableStateOf(initial) }
+    var v by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -441,11 +444,11 @@ private fun DebtRow(d: Debt, cur: String, onClick: () -> Unit, onPay: (() -> Uni
 @Composable
 private fun DebtDialog(d: Debt, cur: String, onDismiss: () -> Unit, onSave: (Debt) -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
-    var person by remember { mutableStateOf(d.person) }
-    var amount by remember { mutableStateOf(if (d.remaining > 0) formatPlain(d.remaining) else "") }
-    var theyOweMe by remember { mutableStateOf(d.theyOweMe) }
-    var note by remember { mutableStateOf(d.note) }
-    var due by remember { mutableStateOf(d.dueAt) }
+    var person by rememberSaveable { mutableStateOf(d.person) }
+    var amount by rememberSaveable { mutableStateOf(if (d.remaining > 0) formatPlain(d.remaining) else "") }
+    var theyOweMe by rememberSaveable { mutableStateOf(d.theyOweMe) }
+    var note by rememberSaveable { mutableStateOf(d.note) }
+    var due by rememberSaveable { mutableStateOf(d.dueAt) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (d.id == 0L) "Lent or borrowed" else "Edit") },

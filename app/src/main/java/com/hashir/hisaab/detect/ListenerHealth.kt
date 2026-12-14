@@ -20,12 +20,17 @@ object ListenerHealth {
     fun hasAccess(ctx: Context) =
         NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
 
-    /** Reconnects the reader if access is on. [force] also resets the service, which is what fixes it after an update. */
-    fun nudge(ctx: Context, force: Boolean = false) {
+    /**
+     * Asks Android to connect the reader again if access is on and it isn't connected. That request is
+     * harmless when Android is already reconnecting it. Only [reset] does more: it switches the reader
+     * off and on, which is kept for right after an update and for the Reconnect button, because doing it
+     * every time the app opens could interrupt Android while it reconnects by itself.
+     */
+    fun nudge(ctx: Context, reset: Boolean = false) {
         if (!hasAccess(ctx)) return
-        if (connected && !force) return
+        if (connected && !reset) return
         val cn = ComponentName(ctx, BankNotificationListener::class.java)
-        if (force || !connected) {
+        if (reset) {
             try {
                 val pm = ctx.packageManager
                 pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)

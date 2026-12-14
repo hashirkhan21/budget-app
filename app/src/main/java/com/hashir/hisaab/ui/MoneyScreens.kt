@@ -668,18 +668,18 @@ fun TxnEditor(initial: Txn, isNew: Boolean, onClose: () -> Unit) {
     val prefs by repo.prefs.state.collectAsState()
     val cats by remember { repo.db.categories().all() }.collectAsState(initial = emptyList())
     val templates by remember { repo.db.txns().templates() }.collectAsState(initial = emptyList())
-    var type by remember { mutableStateOf(initial.type) }
-    var amount by remember { mutableStateOf(if (initial.amount > 0) formatPlain(initial.amount) else "") }
-    var catId by remember { mutableStateOf(initial.categoryId) }
+    var type by rememberSaveable { mutableStateOf(initial.type) }
+    var amount by rememberSaveable { mutableStateOf(if (initial.amount > 0) formatPlain(initial.amount) else "") }
+    var catId by rememberSaveable { mutableStateOf(initial.categoryId) }
     // Once you pick a category yourself, the app stops filling it in from the payee.
-    var catTouched by remember { mutableStateOf(initial.categoryId != null) }
-    var account by remember { mutableStateOf(initial.account) }
-    var toAccount by remember {
+    var catTouched by rememberSaveable { mutableStateOf(initial.categoryId != null) }
+    var account by rememberSaveable { mutableStateOf(initial.account) }
+    var toAccount by rememberSaveable {
         mutableStateOf(initial.toAccount.ifBlank { prefs.accounts.firstOrNull { it != initial.account } ?: "" })
     }
-    var merchant by remember { mutableStateOf(initial.merchant) }
-    var note by remember { mutableStateOf(initial.note) }
-    var time by remember { mutableLongStateOf(initial.timestamp) }
+    var merchant by rememberSaveable { mutableStateOf(initial.merchant) }
+    var note by rememberSaveable { mutableStateOf(initial.note) }
+    var time by rememberSaveable { mutableLongStateOf(initial.timestamp) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }

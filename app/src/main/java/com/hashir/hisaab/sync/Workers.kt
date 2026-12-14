@@ -1,5 +1,7 @@
 package com.hashir.hisaab.sync
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -115,7 +117,9 @@ object MonthlyRecap {
             .groupBy { it.categoryId }.mapValues { e -> e.value.sumOf { it.amount } }
             .maxByOrNull { it.value }
         val topCat = top?.key?.let { id -> cats.firstOrNull { it.id == id } }
-        val budget = cats.filter { !it.isIncome }.sumOf { it.budget }
+        val before = Periods.period(-2, p.startOfMonthDay)
+        val carry = com.hashir.hisaab.data.Budgets.carry(cats, repo.db.txns().confirmedBetweenOnce(before.start, before.end), p.rollover)
+        val budget = com.hashir.hisaab.data.Budgets.total(cats, carry)
         val text = buildString {
             append("You spent ${Money.fmt(spent, p.currency)}")
             if (income > 0) append(" and received ${Money.fmt(income, p.currency)}, so you saved ${Money.fmt(income - spent, p.currency)}")
@@ -128,34 +132,56 @@ object MonthlyRecap {
 }
 
 object RecurringRunner {
-    suspend fun run(ctx: Context) {
+    /** The app and the background job both run this, so only one run at a time may add bills. */
+    private val lock = Mutex()
+
+    suspend fun run(ctx: Context) = lock.withLock { runLocked(ctx) }
+
+    private suspend fun runLocked(ctx: Context) {
         val repo = (ctx.applicationContext as HisaabApp).repo
         val now = System.currentTimeMillis()
-        val ym = Periods.yyyymm(now)
         val cur = repo.prefs.now.currency
         val dayFmt = SimpleDateFormat("EEE d MMM", Locale.getDefault())
-        for (r in repo.db.recurring().activeOnce()) {
-            val due = dueThisMonth(r, now)
+        val catIds = repo.db.categories().allOnce().map { it.id }.toSet()
+        for (r0 in repo.db.recurring().activeOnce()) {
+            // A bill whose category was deleted before this was fixed loses the broken link.
+            val r = if (r0.categoryId != null && r0.categoryId !in catIds) r0.copy(categoryId = null) else r0
             var item = r
-            val remindFrom = due - r.remindDaysBefore * 24L * 3600 * 1000
-            if (now >= remindFrom && now < due && item.lastRemindedMonth != ym && r.remindDaysBefore > 0) {
-                Notifier.bill(ctx, r.id, "${r.name} is due ${dayFmt.format(due)}", Money.fmt(r.amount, cur))
-                item = item.copy(lastRemindedMonth = ym)
-            }
-            if (now >= due && item.lastAddedMonth != ym) {
-                repo.saveTxn(
-                    Txn(
-                        amount = r.amount, type = r.type, categoryId = r.categoryId, account = r.account,
-                        merchant = r.name, note = "Recurring", timestamp = due,
-                        status = if (r.autoAdd) TxnStatus.CONFIRMED else TxnStatus.PENDING,
-                        source = TxnSource.RECURRING,
+
+            // Add this month's bill once its due time has passed.
+            val due = dueThisMonth(r, now)
+            val dueYm = Periods.yyyymm(due)
+            if (now >= due && item.lastAddedMonth != dueYm) {
+                if (repo.db.txns().recurringAddedAt(r.name, due) == 0) {
+                    repo.saveTxn(
+                        Txn(
+                            amount = r.amount, type = r.type, categoryId = r.categoryId, account = r.account,
+                            merchant = r.name, note = "Recurring", timestamp = due,
+                            status = if (r.autoAdd) TxnStatus.CONFIRMED else TxnStatus.PENDING,
+                            source = TxnSource.RECURRING,
+                        )
                     )
-                )
-                if (!r.autoAdd) Notifier.bill(ctx, r.id, "${r.name} is due today", "${Money.fmt(r.amount, cur)} is waiting in your inbox to confirm")
-                item = item.copy(lastAddedMonth = ym, lastRemindedMonth = ym)
+                    if (!r.autoAdd) Notifier.bill(ctx, r.id, "${r.name} is due today", "${Money.fmt(r.amount, cur)} is waiting in your inbox to confirm")
+                }
+                item = item.copy(lastAddedMonth = dueYm, lastRemindedMonth = maxOf(item.lastRemindedMonth, dueYm))
             }
-            if (item != r) repo.db.recurring().upsert(item)
+
+            // Remind before the next due date, even when it falls early next month (a bill due on the 2nd
+            // is reminded about on the 30th or 31st).
+            val next = if (now < due) due else dueNextMonth(r, now)
+            val nextYm = Periods.yyyymm(next)
+            val remindFrom = next - r.remindDaysBefore * 24L * 3600 * 1000
+            if (r.remindDaysBefore > 0 && now >= remindFrom && now < next && item.lastRemindedMonth != nextYm) {
+                Notifier.bill(ctx, r.id, "${r.name} is due ${dayFmt.format(next)}", Money.fmt(r.amount, cur))
+                item = item.copy(lastRemindedMonth = nextYm)
+            }
+            if (item != r0) repo.db.recurring().upsert(item)
         }
+    }
+
+    fun dueNextMonth(r: Recurring, now: Long): Long {
+        val c = Calendar.getInstance().apply { timeInMillis = now; set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, 1) }
+        return dueThisMonth(r, c.timeInMillis)
     }
 
     fun dueThisMonth(r: Recurring, now: Long): Long {

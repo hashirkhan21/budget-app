@@ -96,9 +96,7 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         forcePending: Boolean = false,
     ): Txn? {
         if (id != null && db.txns().get(id) != null) return null
-        val window = 15 * 60 * 1000L
-        val similar = db.txns().findSimilar(amount, at - window, at + window)
-        if (similar != null && similar.account == account) return null
+        if (isDuplicate(amount, if (isIncome) TxnType.INCOME else TxnType.EXPENSE, account, source, at)) return null
 
         val cats = db.categories().allOnce()
         val catName = CategoryGuess.guess(merchant + " " + rawText, isIncome)
@@ -119,6 +117,27 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         saveTxn(t)
         if (!auto) Notifier.detected(context, t, prefs.now.currency)
         return t
+    }
+
+    /**
+     * The same payment often arrives twice: as an SMS and as the app's notification, or as an alert and a
+     * receipt from the same app a moment apart. Two real payments of the same amount are kept.
+     * - Another channel (SMS, notification, email, a manual entry) within 15 minutes: the same payment.
+     *   A manual entry or a bill only counts when it's on the same account.
+     * - The same channel and account within 2 minutes: the same payment's second alert.
+     */
+    private suspend fun isDuplicate(amount: Double, type: String, account: String, source: String, at: Long): Boolean {
+        val wide = 15 * 60 * 1000L
+        val near = 2 * 60 * 1000L
+        val detected = setOf(TxnSource.SMS, TxnSource.NOTIFICATION, TxnSource.EMAIL)
+        return db.txns().findSimilarAll(amount, at - wide, at + wide).any { c ->
+            if (c.type != type) return@any false
+            if (c.source == source) {
+                c.account == account && kotlin.math.abs(c.timestamp - at) <= near
+            } else {
+                c.account == account || (c.source in detected && source in detected)
+            }
+        }
     }
 
     // ---------- Tasks ----------

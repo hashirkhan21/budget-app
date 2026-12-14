@@ -230,13 +230,13 @@ private fun TaskRow(t: TaskItem, onToggle: () -> Unit, onClick: () -> Unit) {
 fun TaskEditor(initial: TaskItem, isNew: Boolean, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(initial.title) }
-    var notes by remember { mutableStateOf(initial.notes) }
-    var due by remember { mutableStateOf(initial.dueAt) }
-    var hasTime by remember { mutableStateOf(initial.hasTime) }
-    var remind by remember { mutableStateOf(initial.remind || (isNew && initial.hasTime)) }
-    var priority by remember { mutableIntStateOf(initial.priority) }
-    var repeat by remember { mutableStateOf(initial.repeat) }
+    var title by rememberSaveable { mutableStateOf(initial.title) }
+    var notes by rememberSaveable { mutableStateOf(initial.notes) }
+    var due by rememberSaveable { mutableStateOf(initial.dueAt) }
+    var hasTime by rememberSaveable { mutableStateOf(initial.hasTime) }
+    var remind by rememberSaveable { mutableStateOf(initial.remind || (isNew && initial.hasTime)) }
+    var priority by rememberSaveable { mutableIntStateOf(initial.priority) }
+    var repeat by rememberSaveable { mutableStateOf(initial.repeat) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (isNew) runCatching { focus.requestFocus() } }
 
@@ -424,9 +424,9 @@ fun RemindersScreen(nav: NavHostController) {
 fun ReminderEditor(initial: Reminder, isNew: Boolean, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(initial.title) }
-    var at by remember { mutableLongStateOf(initial.at) }
-    var repeat by remember { mutableStateOf(initial.repeat) }
+    var title by rememberSaveable { mutableStateOf(initial.title) }
+    var at by rememberSaveable { mutableLongStateOf(initial.at) }
+    var repeat by rememberSaveable { mutableStateOf(initial.repeat) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (isNew) runCatching { focus.requestFocus() } }
     val inPast = at <= System.currentTimeMillis() && repeat == Repeat.NONE

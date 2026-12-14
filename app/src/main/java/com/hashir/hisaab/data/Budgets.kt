@@ -17,6 +17,10 @@ object Budgets {
             .associate { it.id to (it.budget - (spentPrev[it.id] ?: 0.0)) }
     }
 
+    /** The month's total spending budget, with any rollover added, as Home, the widget, Reports and the summary all show it. */
+    fun total(cats: List<Category>, carry: Map<Long, Double>): Double =
+        cats.filter { !it.isIncome && it.budget > 0 }.sumOf { (it.budget + (carry[it.id] ?: 0.0)).coerceAtLeast(0.0) }
+
     /** Current balance of each account: its starting amount plus everything confirmed since. */
     fun balances(accounts: List<String>, opening: Map<String, Double>, net: List<NameTotal>, transfersIn: List<NameTotal>): List<Pair<String, Double>> {
         val n = net.associate { it.name to it.total }

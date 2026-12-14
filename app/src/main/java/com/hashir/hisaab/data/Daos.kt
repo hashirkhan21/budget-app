@@ -38,6 +38,14 @@ interface TxnDao {
     @Query("SELECT * FROM transactions WHERE deleted = 0 AND amount = :amount AND timestamp BETWEEN :from AND :to LIMIT 1")
     suspend fun findSimilar(amount: Double, from: Long, to: Long): Txn?
 
+    /** Every kept payment of this amount in the window, so the duplicate check can look at all of them. */
+    @Query("SELECT * FROM transactions WHERE deleted = 0 AND amount = :amount AND timestamp BETWEEN :from AND :to")
+    suspend fun findSimilarAll(amount: Double, from: Long, to: Long): List<Txn>
+
+    /** Counts a recurring bill already added for this due time, deleted ones too, so it's never added twice. */
+    @Query("SELECT COUNT(*) FROM transactions WHERE source = 'RECURRING' AND merchant = :name AND timestamp = :at")
+    suspend fun recurringAddedAt(name: String, at: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(t: Txn): Long
 
@@ -159,6 +167,10 @@ interface RecurringDao {
 
     @Query("SELECT * FROM recurring WHERE active = 1")
     suspend fun activeOnce(): List<Recurring>
+
+    /** Unlinks bills from a category that is being deleted, so they don't point at nothing. */
+    @Query("UPDATE recurring SET categoryId = NULL WHERE categoryId = :categoryId")
+    suspend fun unlinkCategory(categoryId: Long)
 
     @Upsert
     suspend fun upsert(r: Recurring): Long

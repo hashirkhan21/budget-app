@@ -17,7 +17,7 @@ class BootReceiver : BroadcastReceiver() {
         val app = context.applicationContext as HisaabApp
         val action = intent.action
         if (action == Intent.ACTION_MY_PACKAGE_REPLACED || action == Intent.ACTION_BOOT_COMPLETED) {
-            ListenerHealth.nudge(context, force = action == Intent.ACTION_MY_PACKAGE_REPLACED)
+            ListenerHealth.nudge(context, reset = action == Intent.ACTION_MY_PACKAGE_REPLACED)
         }
         val pending = goAsync()
         app.appScope.launch {
