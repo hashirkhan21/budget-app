@@ -86,7 +86,21 @@ class SyncEngine(private val repo: Repo) {
                 put("ids", ackIds)
             })
         }
+        autoBackup()
         return Result(dirty.size, imported)
+    }
+
+    /**
+     * Once a day, after a sync, everything else is copied to the Sheet's Backup tab too. A problem
+     * here (such as an older script in the Sheet) doesn't stop the sync; it shows in Settings.
+     */
+    private suspend fun autoBackup() {
+        if (System.currentTimeMillis() - repo.prefs.now.lastBackupAt < 20 * 3_600_000L) return
+        try {
+            Backup(repo).save()
+        } catch (e: Exception) {
+            repo.prefs.edit { putString("backupProblem", e.message ?: e.javaClass.simpleName) }
+        }
     }
 
     /** Brings every transaction back from the Sheet, for a new phone or a reinstall. */

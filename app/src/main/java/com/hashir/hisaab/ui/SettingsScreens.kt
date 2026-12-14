@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -99,6 +100,7 @@ import com.hashir.hisaab.detect.Detector
 import com.hashir.hisaab.detect.ListenerHealth
 import com.hashir.hisaab.detect.TxnParser
 import com.hashir.hisaab.repo
+import com.hashir.hisaab.sync.Backup
 import com.hashir.hisaab.sync.SyncEngine
 import com.hashir.hisaab.sync.Workers
 import kotlinx.coroutines.Dispatchers
@@ -255,7 +257,7 @@ fun SettingsScreen(nav: NavHostController) {
                     if (canLock) "Ask for your fingerprint, face or screen lock when you open Hisaab"
                     else "Set a screen lock on your phone first to use this",
                     prefs.appLock,
-                ) { on -> if (!on || canLock) repo.prefs.edit { putBoolean("appLock", on) } }
+                ) { on -> if (!on || canLock) { repo.prefs.edit { putBoolean("appLock", on) }; com.hashir.hisaab.widget.HisaabWidget.refresh(ctx) } }
             }
 
             item { SectionTitle("Reminders") }
@@ -642,17 +644,21 @@ private fun RecurringDialog(
 
 @Composable
 fun AccountsScreen(nav: NavHostController) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs by repo.prefs.state.collectAsState()
     var newName by rememberSaveable { mutableStateOf("") }
     val net by remember { repo.db.txns().netByAccount() }.collectAsState(initial = emptyList())
     val tIn by remember { repo.db.txns().transfersIn() }.collectAsState(initial = emptyList())
     val balances = Budgets.balances(prefs.accounts, prefs.openingBalances, net, tIn).toMap()
     var setting by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
     Scaffold(topBar = { BackBar("Accounts", { nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
                 Text("The first account is picked by default when you add something. " +
-                    "Tap an account to enter what's in it now, and Hisaab keeps its balance up to date from there.",
+                    "Tap an account to enter what's in it now, and Hisaab keeps its balance up to date from there. " +
+                    "Renaming an account renames it on all its payments too.",
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
             items(prefs.accounts) { a ->
@@ -662,11 +668,10 @@ fun AccountsScreen(nav: NavHostController) {
                     supportingContent = { Text("Balance " + Money.fmt(balances[a] ?: 0.0, prefs.currency)) },
                     modifier = Modifier.clickable { setting = a },
                     trailingContent = {
-                        Row {
-                            if (i > 0) TextButton(onClick = {
-                                val l = prefs.accounts.toMutableList(); l.removeAt(i); l.add(0, a); repo.prefs.setAccounts(l)
-                            }) { Text("Make default") }
-                            IconButton(onClick = { repo.prefs.setAccounts(prefs.accounts - a) }, enabled = prefs.accounts.size > 1) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (i > 0) TextButton(onClick = { scope.launch { repo.makeDefaultAccount(a) } }) { Text("Default") }
+                            IconButton(onClick = { renaming = a }) { Icon(Icons.Filled.Edit, "Rename $a") }
+                            IconButton(onClick = { scope.launch { repo.removeAccount(a) } }, enabled = prefs.accounts.size > 1) {
                                 Icon(Icons.Filled.Delete, "Remove $a")
                             }
                         }
@@ -678,8 +683,9 @@ fun AccountsScreen(nav: NavHostController) {
                     OutlinedTextField(newName, { newName = it.replace("|", "") }, label = { Text("New account") },
                         singleLine = true, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    Button(enabled = newName.isNotBlank() && newName.trim() !in prefs.accounts, onClick = {
-                        repo.prefs.setAccounts(prefs.accounts + newName.trim()); newName = ""
+                    Button(enabled = newName.isNotBlank() && prefs.accounts.none { it.equals(newName.trim(), true) }, onClick = {
+                        val n = newName.trim(); newName = ""
+                        scope.launch { repo.addAccount(n) }
                     }) { Text("Add") }
                 }
             }
@@ -690,7 +696,14 @@ fun AccountsScreen(nav: NavHostController) {
             onDismiss = { setting = null }) { v ->
             val want = Money.parse(v) ?: return@TextPrompt
             val counted = (balances[a] ?: 0.0) - (prefs.openingBalances[a] ?: 0.0)
-            repo.prefs.setOpening(a, want - counted)
+            scope.launch { repo.setOpening(a, want - counted) }
+        }
+    }
+    renaming?.let { a ->
+        TextPrompt("New name for $a", a, onDismiss = { renaming = null }) { v ->
+            scope.launch {
+                if (!repo.renameAccount(a, v)) Toast.makeText(ctx, "That name is empty or already used", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 }
@@ -706,6 +719,7 @@ fun SheetSetupScreen(nav: NavHostController) {
     var token by rememberSaveable { mutableStateOf(prefs.sheetToken) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<Backup.Fetched?>(null) }
 
     fun saveFields() {
         repo.prefs.edit { putString("sheetUrl", url.trim()); putString("sheetToken", token.trim()) }
@@ -762,22 +776,92 @@ fun SheetSetupScreen(nav: NavHostController) {
             if (prefs.lastSyncAt > 0) Text("Last successful sync: ${Fmt.dayTime(ctx, prefs.lastSyncAt)}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider()
-            Text("New phone or reinstalled?", fontWeight = FontWeight.SemiBold)
-            Text("Bring your transactions back from the Sheet. Ones already in the app are skipped.",
+            Text("Full backup", fontWeight = FontWeight.SemiBold)
+            Text("Once a day Hisaab copies everything to a Backup tab in your Sheet: payments, the Recycle bin, " +
+                "categories, budgets, accounts and balances, monthly bills, tasks, reminders, goals, lent and borrowed money " +
+                "and your settings. Notification and SMS text stays on the phone.",
                 style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(enabled = !busy && url.isNotBlank(), onClick = {
-                saveFields(); busy = true
+            Text(if (prefs.lastBackupAt > 0) "Last backup: ${Fmt.dayTime(ctx, prefs.lastBackupAt)}" else "No backup yet",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (prefs.backupProblem.isNotBlank()) Text("Last automatic backup didn't work: ${friendlyBackupError(prefs.backupProblem)}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Button(enabled = !busy && url.isNotBlank(), onClick = {
+                saveFields(); busy = true; status = "Backing up…"
                 scope.launch {
                     status = try {
-                        val n = withContext(Dispatchers.IO) { SyncEngine(repo).restore() }
-                        "Brought back $n transaction${if (n == 1) "" else "s"}"
-                    } catch (e: Exception) { "Didn't work: ${e.message}" }
+                        val info = withContext(Dispatchers.IO) {
+                            SyncEngine(repo).sync()
+                            Backup(repo).save()
+                        }
+                        "Backed up ${info.counts.values.sum()} items to your Sheet"
+                    } catch (e: Exception) { "Didn't work: ${friendlyBackupError(e.message ?: e.javaClass.simpleName)}" }
                     busy = false
                 }
-            }) { Text("Restore from Sheet") }
+            }) { Text("Back up now") }
+            HorizontalDivider()
+            Text("New phone or reinstalled?", fontWeight = FontWeight.SemiBold)
+            Text("Restore everything replaces what's in the app with the backup in your Sheet. " +
+                "Payments synced after that backup are brought back too.",
+                style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !busy && url.isNotBlank(), onClick = {
+                    saveFields(); busy = true; status = "Reading the backup…"
+                    scope.launch {
+                        try {
+                            val f = withContext(Dispatchers.IO) { Backup(repo).fetch() }
+                            if (f.isEmpty) status = "Your Sheet has no backup yet. Tap Back up now on the phone that has your data."
+                            else { found = f; status = null }
+                        } catch (e: Exception) { status = "Didn't work: ${friendlyBackupError(e.message ?: e.javaClass.simpleName)}" }
+                        busy = false
+                    }
+                }) { Text("Restore everything") }
+                OutlinedButton(enabled = !busy && url.isNotBlank(), onClick = {
+                    saveFields(); busy = true
+                    scope.launch {
+                        status = try {
+                            val n = withContext(Dispatchers.IO) { SyncEngine(repo).restore() }
+                            "Brought back $n transaction${if (n == 1) "" else "s"}"
+                        } catch (e: Exception) { "Didn't work: ${e.message}" }
+                        busy = false
+                    }
+                }) { Text("Payments only") }
+            }
         }
     }
+    found?.let { f ->
+        AlertDialog(
+            onDismissRequest = { found = null },
+            title = { Text("Restore this backup?") },
+            text = {
+                Text((if (f.at > 0) "Saved ${Fmt.dayTime(ctx, f.at)}.\n" else "") +
+                    "${f.count("txn")} payments, ${f.count("category")} categories, ${f.count("account")} accounts, " +
+                    "${f.count("recurring")} monthly bills, ${f.count("task")} tasks, ${f.count("reminder")} reminders, " +
+                    "${f.count("goal")} goals and ${f.count("debt")} lent or borrowed.\n\n" +
+                    "This replaces what's in the app now. Anything added here that isn't in the Sheet yet will be lost.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    found = null; busy = true; status = "Restoring…"
+                    scope.launch {
+                        status = try {
+                            val n = withContext(Dispatchers.IO) { Backup(repo).restore(f) }
+                            Workers.schedule(ctx)
+                            "Restored. $n payments and everything else are back."
+                        } catch (e: Exception) { "Didn't work: ${e.message ?: e.javaClass.simpleName}" }
+                        busy = false
+                    }
+                }) { Text("Replace and restore") }
+            },
+            dismissButton = { TextButton(onClick = { found = null }) { Text("Cancel") } },
+        )
+    }
 }
+
+/** The Sheet's script answers "Unknown action" when it's older than this version of the app. */
+private fun friendlyBackupError(msg: String): String =
+    if (msg.contains("Unknown action", true))
+        "the script in your Sheet needs updating. Paste the new Code.gs from SETUP.md and deploy a new version."
+    else msg
 
 // ---------------- Detection ----------------
 

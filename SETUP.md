@@ -51,21 +51,23 @@ What happens after that:
 - Every 3, 6 or 12 hours (your choice), when you're online and the battery isn't low, the app sends new, edited and deleted transactions to the **Transactions** tab.
 - Every hour, the script checks Gmail for new UBL alerts and puts them in the **From email** tab. The next sync brings them into the app's inbox.
 - The **Summary** tab shows this month by category and month-by-month totals.
-- The app is the main copy. Edits made by hand in the Sheet are overwritten when that transaction changes in the app. **Restore from Sheet** brings everything back on a new phone.
+- Once a day the app also copies everything else to a **Backup** tab: categories and main categories, budgets, accounts and starting balances, monthly bills, tasks, reminders, goals, lent and borrowed money, learned payee categories, the Recycle bin and settings. Notification and SMS text is never sent. Don't edit this tab by hand.
+- The app is the main copy. Edits made by hand in the Sheet are overwritten when that transaction changes in the app.
+- **New phone or reinstalled:** Settings > Google Sheet, enter the link and secret word, then **Restore everything**. It shows when the backup was saved and what's in it before replacing anything. Afterwards, turn on notification access again in Settings > Find payments (Android removes it on uninstall).
 
-**Already set the script up before?** Paste the new `sheet/Code.gs` over the old one (keep your own `TOKEN` and `EMAIL_SOURCES` lines), then **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The URL stays the same. This adds the **To account** and **Main category** columns and a "by main category" table on the Summary tab.
+**Already set the script up before?** Paste the new `sheet/Code.gs` over the old one (keep your own `TOKEN` and `EMAIL_SOURCES` lines), then **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The URL stays the same. This adds the **To account** and **Main category** columns, a "by main category" table on the Summary tab, and the **Backup** tab. Until you update it, Settings > Google Sheet says the script needs updating when it tries to back up.
 
 "Anyone" access only means the link works without a Google sign-in; without the secret word the script refuses every request.
 
 ## 5. Getting the most out of it
 
-- **Balances:** Settings > Accounts and balances. Tap an account and type what's in it now. From then on its balance follows what you add.
+- **Balances:** Settings > Accounts and balances. Tap an account and type what's in it now. From then on its balance follows what you add. The pencil renames an account on all its payments, bills and its linked banking app.
 - **Transfers:** when you move money between your own accounts (say UBL to SadaPay), pick **Transfer** when adding. It changes both balances and isn't counted as spending.
 - **Main categories:** Settings > Categories and budgets > **New main category**, for example Office. Tick the categories that belong under it (make separate ones like "Office travel" and "Office food" so they don't mix with personal travel and food). The **Dashboard** then shows Office as one line you can open.
 - **Dashboard:** Home > Dashboard. Pick This month, Last month, 3 or 6 months, This year, All time or your own dates, and filter by account.
 - **Calculator:** type sums like `450+120` or `1200÷3` in the amount box.
 - **Widget:** long-press your home screen > Widgets > Hisaab.
-- **App lock:** Settings > Privacy > Lock the app (uses your phone's fingerprint, face or screen lock).
+- **App lock:** Settings > Privacy > Lock the app (uses your phone's fingerprint, face or screen lock). While it's on, the widget hides amounts.
 
 ## Building it yourself
 

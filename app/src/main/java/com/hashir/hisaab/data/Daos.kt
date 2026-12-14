@@ -261,3 +261,61 @@ interface DetectionDao {
     @Query("DELETE FROM detection_log")
     suspend fun clear()
 }
+
+@Dao
+interface AccountDao {
+    @Query("SELECT * FROM accounts ORDER BY sortOrder, id")
+    suspend fun allOnce(): List<Account>
+
+    @Query("SELECT COUNT(*) FROM accounts")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(list: List<Account>)
+
+    @Query("DELETE FROM accounts")
+    suspend fun clear()
+
+    @Query("UPDATE transactions SET account = :new, dirty = 1, updatedAt = :now WHERE account = :old")
+    suspend fun renameInTxns(old: String, new: String, now: Long)
+
+    @Query("UPDATE transactions SET toAccount = :new, dirty = 1, updatedAt = :now WHERE toAccount = :old")
+    suspend fun renameInTransfers(old: String, new: String, now: Long)
+
+    @Query("UPDATE recurring SET account = :new WHERE account = :old")
+    suspend fun renameInRecurring(old: String, new: String)
+}
+
+/** Everything a full backup holds, read and written in one go. */
+@Dao
+interface BackupDao {
+    @Query("SELECT * FROM transactions WHERE NOT (deleted = 1 AND IFNULL(deletedAt, 0) = 0)") suspend fun txns(): List<Txn>
+    @Query("SELECT * FROM categories") suspend fun categories(): List<Category>
+    @Query("SELECT * FROM category_groups") suspend fun groups(): List<CategoryGroup>
+    @Query("SELECT * FROM recurring") suspend fun recurring(): List<Recurring>
+    @Query("SELECT * FROM tasks") suspend fun tasks(): List<TaskItem>
+    @Query("SELECT * FROM reminders") suspend fun reminders(): List<Reminder>
+    @Query("SELECT * FROM goals") suspend fun goals(): List<Goal>
+    @Query("SELECT * FROM debts") suspend fun debts(): List<Debt>
+    @Query("SELECT * FROM merchant_rules") suspend fun rules(): List<MerchantRule>
+
+    @Query("DELETE FROM transactions") suspend fun clearTxns()
+    @Query("DELETE FROM categories") suspend fun clearCategories()
+    @Query("DELETE FROM category_groups") suspend fun clearGroups()
+    @Query("DELETE FROM recurring") suspend fun clearRecurring()
+    @Query("DELETE FROM tasks") suspend fun clearTasks()
+    @Query("DELETE FROM reminders") suspend fun clearReminders()
+    @Query("DELETE FROM goals") suspend fun clearGoals()
+    @Query("DELETE FROM debts") suspend fun clearDebts()
+    @Query("DELETE FROM merchant_rules") suspend fun clearRules()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTxns(l: List<Txn>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCategories(l: List<Category>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putGroups(l: List<CategoryGroup>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRecurring(l: List<Recurring>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTasks(l: List<TaskItem>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putReminders(l: List<Reminder>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putGoals(l: List<Goal>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDebts(l: List<Debt>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRules(l: List<MerchantRule>)
+}

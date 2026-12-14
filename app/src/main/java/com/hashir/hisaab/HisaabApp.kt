@@ -21,7 +21,7 @@ class HisaabApp : Application() {
         instance = this
         repo = Repo(AppDb.get(this), Prefs(this), this)
         Notifier.createChannels(this)
-        appScope.launch { repo.seedIfEmpty() }
+        appScope.launch { repo.seedIfEmpty(); repo.ensureAccounts() }
         Workers.schedule(this)
     }
 

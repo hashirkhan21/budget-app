@@ -4,12 +4,91 @@ import android.content.Context
 import com.hashir.hisaab.reminders.AlarmScheduler
 import com.hashir.hisaab.reminders.Notifier
 import com.hashir.hisaab.widget.HisaabWidget
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.first
 
 class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
 
     suspend fun seedIfEmpty() {
         if (db.categories().count() == 0) db.categories().insertAll(DefaultCategories.list())
+    }
+
+    // ---------- Accounts ----------
+
+    /**
+     * Accounts live in the database. Older versions kept them only in settings, so the first start
+     * after updating copies them across, with their starting amounts.
+     */
+    suspend fun ensureAccounts() {
+        val dao = db.accounts()
+        if (dao.count() == 0) {
+            val p = prefs.now
+            dao.insertAll(p.accounts.mapIndexed { i, a -> Account(name = a, opening = p.openingBalances[a] ?: 0.0, sortOrder = i) })
+        }
+        accountsToPrefs()
+    }
+
+    private suspend fun accountsToPrefs() {
+        val list = db.accounts().allOnce()
+        if (list.isEmpty()) return
+        prefs.setAccountsAndOpening(list.map { it.name }, list.associate { it.name to it.opening })
+        HisaabWidget.refresh(context)
+    }
+
+    private suspend fun writeAccounts(list: List<Account>) {
+        db.withTransaction {
+            db.accounts().clear()
+            db.accounts().insertAll(list.mapIndexed { i, a -> a.copy(id = 0, sortOrder = i) })
+        }
+        accountsToPrefs()
+    }
+
+    suspend fun addAccount(name: String) {
+        val n = name.trim().replace("|", "")
+        val list = db.accounts().allOnce()
+        if (n.isEmpty() || list.any { it.name.equals(n, true) }) return
+        writeAccounts(list + Account(name = n))
+    }
+
+    /** Takes the account off your list. Its past payments keep its name. */
+    suspend fun removeAccount(name: String) {
+        val list = db.accounts().allOnce()
+        if (list.size <= 1) return
+        writeAccounts(list.filter { it.name != name })
+    }
+
+    suspend fun makeDefaultAccount(name: String) {
+        val list = db.accounts().allOnce()
+        val a = list.firstOrNull { it.name == name } ?: return
+        writeAccounts(listOf(a) + list.filter { it.name != name })
+    }
+
+    suspend fun setOpening(name: String, amount: Double) {
+        writeAccounts(db.accounts().allOnce().map { if (it.name == name) it.copy(opening = amount) else it })
+    }
+
+    /**
+     * Renames an account everywhere: its payments and transfers (which then sync to the Sheet with
+     * the new name), monthly bills, and the banking app linked to it for detection.
+     * Returns false when the new name is empty or already used.
+     */
+    suspend fun renameAccount(old: String, newName: String): Boolean {
+        val n = newName.trim().replace("|", "")
+        val list = db.accounts().allOnce()
+        if (n.isEmpty() || n == old) return false
+        if (list.any { it.name.equals(n, true) && !it.name.equals(old, true) }) return false
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            db.accounts().renameInTxns(old, n, now)
+            db.accounts().renameInTransfers(old, n, now)
+            db.accounts().renameInRecurring(old, n)
+            db.accounts().clear()
+            db.accounts().insertAll(list.mapIndexed { i, a -> a.copy(id = 0, sortOrder = i, name = if (a.name == old) n else a.name) })
+        }
+        val apps = prefs.now.watchedApps
+        if (apps.values.any { it == old }) prefs.setWatchedApps(apps.mapValues { if (it.value == old) n else it.value })
+        accountsToPrefs()
+        return true
     }
 
     // ---------- Money ----------

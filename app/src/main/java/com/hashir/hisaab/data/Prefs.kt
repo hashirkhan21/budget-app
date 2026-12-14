@@ -31,6 +31,10 @@ class Prefs(context: Context) {
         val appLock: Boolean,
         /** Start of the last budget month a monthly summary was sent for. */
         val lastRecap: Long,
+        /** When everything was last copied to the Sheet's Backup tab. */
+        val lastBackupAt: Long,
+        /** Why the last automatic backup didn't work, or empty. */
+        val backupProblem: String,
     )
 
     private val _state = MutableStateFlow(read())
@@ -57,6 +61,8 @@ class Prefs(context: Context) {
         rollover = sp.getBoolean("rollover", false),
         appLock = sp.getBoolean("appLock", false),
         lastRecap = sp.getLong("lastRecap", 0),
+        lastBackupAt = sp.getLong("lastBackupAt", 0),
+        backupProblem = sp.getString("backupProblem", "") ?: "",
     )
 
     fun edit(block: SharedPreferences.Editor.() -> Unit) {
@@ -69,6 +75,12 @@ class Prefs(context: Context) {
         val m = now.openingBalances.toMutableMap()
         if (amount == 0.0) m.remove(account) else m[account] = amount
         edit { putString("openingBalances", m.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+    }
+
+    /** The app keeps accounts in its database; this copy is what screens read. Repo keeps them the same. */
+    fun setAccountsAndOpening(list: List<String>, opening: Map<String, Double>) = edit {
+        putString("accounts", list.joinToString("|"))
+        putString("openingBalances", opening.filterValues { it != 0.0 }.entries.joinToString("\n") { "${it.key}=${it.value}" })
     }
 
     fun setWatchedApps(map: Map<String, String>) =

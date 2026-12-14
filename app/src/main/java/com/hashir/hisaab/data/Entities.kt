@@ -192,6 +192,20 @@ data class Debt(
     val settled: Boolean = false,
 )
 
+/**
+ * One of your money accounts, such as Cash or SadaPay. Payments point at an account by its name,
+ * so renaming one renames it on every payment, bill and app link at once (see Repo.renameAccount).
+ */
+@Entity(tableName = "accounts", indices = [Index(value = ["name"], unique = true)])
+data class Account(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** Starting amount, so the balance matches what the banking app shows. */
+    val opening: Double = 0.0,
+    /** 0 is the default account, picked first when you add something. */
+    val sortOrder: Int = 0,
+)
+
 /** A sum per account, used for balances. */
 data class NameTotal(val name: String, val total: Double)
 

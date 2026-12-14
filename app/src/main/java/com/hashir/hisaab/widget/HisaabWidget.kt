@@ -65,8 +65,14 @@ class HisaabWidget : AppWidgetProvider() {
 
             for (id in ids) {
                 val v = RemoteViews(context.packageName, R.layout.widget_hisaab)
-                v.setTextViewText(R.id.w_spent, Money.fmt(spent, p.currency))
-                v.setTextViewText(R.id.w_sub, sub)
+                // With app lock on, the home screen shows no amounts.
+                if (p.appLock) {
+                    v.setTextViewText(R.id.w_spent, "${p.currency} ••••")
+                    v.setTextViewText(R.id.w_sub, "Open Hisaab to see your budget")
+                } else {
+                    v.setTextViewText(R.id.w_spent, Money.fmt(spent, p.currency))
+                    v.setTextViewText(R.id.w_sub, sub)
+                }
                 v.setOnClickPendingIntent(R.id.w_root, open(context, null, 0))
                 v.setOnClickPendingIntent(R.id.w_add, open(context, MainActivity.ACTION_QUICK_ADD, 1))
                 if (second != null) {

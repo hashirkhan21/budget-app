@@ -48,6 +48,8 @@ function doPost(e) {
       if (body.action === 'sync') return out(sync(body.transactions || []));
       if (body.action === 'ack') return out(ack(body.ids || []));
       if (body.action === 'restore') return out(restore());
+      if (body.action === 'backup') return out(saveBackup(body.rows || [], body.at));
+      if (body.action === 'readBackup') return out(readBackup());
       return out({ ok: false, error: 'Unknown action' });
     } finally {
       lock.releaseLock();
@@ -124,6 +126,44 @@ function restore() {
     });
   }
   return { ok: true, transactions: list };
+}
+
+// ---------- Full backup ----------
+// The app sends everything (categories, budgets, accounts, bills, tasks, reminders, goals, lent and
+// borrowed money, payee rules, settings and payments) once a day and when you tap Back up now.
+// Each row is one record. Please don't edit this tab by hand.
+
+const BACKUP_SHEET = 'Backup';
+
+function saveBackup(rows, at) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(BACKUP_SHEET);
+  if (!sh) sh = ss.insertSheet(BACKUP_SHEET);
+  sh.clearContents();
+  const saved = new Date(Number(at) || Date.now());
+  const values = [['Table', 'Data (saved ' + Utilities.formatDate(saved, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') + ', do not edit)']];
+  rows.forEach(function (r) { values.push([String(r[0]), String(r[1])]); });
+  values.push(['saved-at', String(saved.getTime())]);
+  if (sh.getMaxRows() < values.length) sh.insertRowsAfter(sh.getMaxRows(), values.length - sh.getMaxRows());
+  sh.getRange(1, 1, values.length, 2).setNumberFormat('@').setValues(values);
+  sh.getRange(1, 1, 1, 2).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  return { ok: true, saved: rows.length };
+}
+
+function readBackup() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(BACKUP_SHEET);
+  if (!sh) return { ok: true, at: 0, rows: [] };
+  const data = sh.getDataRange().getValues();
+  const rows = [];
+  let at = 0;
+  for (let i = 1; i < data.length; i++) {
+    const table = String(data[i][0]);
+    if (!table) continue;
+    if (table === 'saved-at') { at = Number(data[i][1]) || 0; continue; }
+    rows.push([table, String(data[i][1])]);
+  }
+  return { ok: true, at: at, rows: rows };
 }
 
 // ---------- Emails waiting for the app ----------

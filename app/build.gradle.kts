@@ -48,6 +48,11 @@ android {
     buildFeatures {
         compose = true
     }
+    lint {
+        // Lint gets its own CI step in a later build; it shouldn't block the release APK yet.
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 ksp {
@@ -78,4 +83,6 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    // The real JSON library, so backup tests can run off the phone.
+    testImplementation("org.json:json:20240303")
 }

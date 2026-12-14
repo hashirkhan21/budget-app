@@ -10,9 +10,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         Txn::class, Category::class, Recurring::class, TaskItem::class, Reminder::class, DetectionEntry::class,
-        MerchantRule::class, Goal::class, Debt::class, CategoryGroup::class,
+        MerchantRule::class, Goal::class, Debt::class, CategoryGroup::class, Account::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
@@ -26,12 +26,14 @@ abstract class AppDb : RoomDatabase() {
     abstract fun goals(): GoalDao
     abstract fun debts(): DebtDao
     abstract fun groups(): CategoryGroupDao
+    abstract fun accounts(): AccountDao
+    abstract fun backup(): BackupDao
 
     companion object {
         @Volatile private var instance: AppDb? = null
         fun get(context: Context): AppDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDb::class.java, "hisaab.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { instance = it }
         }
     }
@@ -59,6 +61,17 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("UPDATE `transactions` SET `deletedAt` = `updatedAt` WHERE `deleted` = 1")
         db.execSQL("ALTER TABLE `tasks` ADD COLUMN `deletedAt` INTEGER")
         db.execSQL("ALTER TABLE `reminders` ADD COLUMN `deletedAt` INTEGER")
+    }
+}
+
+/**
+ * Version 4 adds the accounts table. It starts empty and the app fills it from your saved account
+ * list on the next start (Repo.ensureAccounts), so nothing is lost.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `accounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `opening` REAL NOT NULL, `sortOrder` INTEGER NOT NULL)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_accounts_name` ON `accounts` (`name`)")
     }
 }
 
