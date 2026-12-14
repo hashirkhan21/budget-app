@@ -16,6 +16,6 @@ Setup steps, the Sheet script, the signing key and how to move to a new phone ar
 
 ## Builds
 
-GitHub Actions builds a signed release APK on every push to `main` and publishes it as the **latest** release. The signing key is made during the build from the `SIGNING_SEED` repository secret, so no key or password is stored in this repo. See "The signing key" in SETUP.md.
+GitHub Actions runs the unit tests and Android lint, then builds a signed release APK on every push to `main` and publishes it as the **latest** release. Branches named `build-test/...` get the same checks with a throwaway key and publish nothing. The signing key is made during the build from the `SIGNING_SEED` repository secret, so no key or password is stored in this repo. See "The signing key" in SETUP.md.
 
-Built with Kotlin, Jetpack Compose (Material 3), Room with SQLCipher, and WorkManager.
+Built with Kotlin, Jetpack Compose (Material 3), Room with SQLCipher, and WorkManager. Money is stored in whole paisa (Rs 250.50 is 25050), so totals add up exactly; the Sheet and backups use rupees. The transactions list loads in pages and searches in the database, so a long history stays quick.

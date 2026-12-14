@@ -62,6 +62,8 @@ What happens after that:
 
 **Already set the script up before?** Paste the new `sheet/Code.gs` over the old one (keep your own `TOKEN` and `EMAIL_SOURCES` lines), then **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The URL stays the same. This adds the **To account** and **Main category** columns, a "by main category" table on the Summary tab, the **Backup** tab, and lets the app set which banks' emails are read. Your old `EMAIL_SOURCES` line is used until the app sends its list. Until you update it, Settings > Google Sheet says the script needs updating when it tries to back up.
 
+**From build 3:** the script no longer works out amounts from bank emails itself. It passes the email text to the app, which reads it with the same rules it uses for notifications and SMS, so a fix to the app fixes both. The Summary tab's "this month" tables now follow the budget-month start day set in the app. The old script keeps working with build 3, but update it the same way (paste, then Edit > New version) to get both changes.
+
 "Anyone" access only means the link works without a Google sign-in; without the secret word the script refuses every request.
 
 ## 5. Getting the most out of it
