@@ -37,7 +37,8 @@ object Workers {
     fun schedule(ctx: Context) {
         val wm = WorkManager.getInstance(ctx)
         val prefs = (ctx.applicationContext as HisaabApp).repo.prefs.now
-        if (prefs.sheetUrl.isNotBlank()) {
+        // syncHours 0 means only when you tap Sync now.
+        if (prefs.sheetUrl.isNotBlank() && prefs.syncHours > 0) {
             val req = PeriodicWorkRequestBuilder<SyncWorker>(prefs.syncHours.toLong().coerceAtLeast(1), TimeUnit.HOURS)
                 .setConstraints(
                     Constraints.Builder()

@@ -35,6 +35,8 @@ class Prefs(context: Context) {
         val lastBackupAt: Long,
         /** Why the last automatic backup didn't work, or empty. */
         val backupProblem: String,
+        /** Back up once a day after a sync. Off means only when you tap Back up now. */
+        val autoBackup: Boolean,
     )
 
     private val _state = MutableStateFlow(read())
@@ -63,6 +65,7 @@ class Prefs(context: Context) {
         lastRecap = sp.getLong("lastRecap", 0),
         lastBackupAt = sp.getLong("lastBackupAt", 0),
         backupProblem = sp.getString("backupProblem", "") ?: "",
+        autoBackup = sp.getBoolean("autoBackup", true),
     )
 
     fun edit(block: SharedPreferences.Editor.() -> Unit) {

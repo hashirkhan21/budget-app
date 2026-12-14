@@ -48,10 +48,10 @@ If a message is missed or read wrong: Settings > **Detection log and message tes
 
 What happens after that:
 
-- Every 3, 6 or 12 hours (your choice), when you're online and the battery isn't low, the app sends new, edited and deleted transactions to the **Transactions** tab.
+- Every 3, 6 or 12 hours, or only when you tap **Save and sync now** (your choice), the app sends new, edited and deleted transactions to the **Transactions** tab.
 - Every hour, the script checks Gmail for new UBL alerts and puts them in the **From email** tab. The next sync brings them into the app's inbox.
 - The **Summary** tab shows this month by category and month-by-month totals.
-- Once a day the app also copies everything else to a **Backup** tab: categories and main categories, budgets, accounts and starting balances, monthly bills, tasks, reminders, goals, lent and borrowed money, learned payee categories, the Recycle bin and settings. Notification and SMS text is never sent. Don't edit this tab by hand.
+- Once a day after a sync, or only when you tap **Back up now** (your choice), the app copies everything to a **Backup** tab: categories and main categories, budgets, accounts and starting balances, monthly bills, tasks, reminders, goals, lent and borrowed money, learned payee categories, the Recycle bin and settings. Notification and SMS text is never sent. Don't edit this tab by hand.
 - The app is the main copy. Edits made by hand in the Sheet are overwritten when that transaction changes in the app.
 - **New phone or reinstalled:** Settings > Google Sheet, enter the link and secret word, then **Restore everything**. It shows when the backup was saved and what's in it before replacing anything. Afterwards, turn on notification access again in Settings > Find payments (Android removes it on uninstall).
 
@@ -71,4 +71,22 @@ What happens after that:
 
 ## Building it yourself
 
-GitHub builds the APK on every push (see `.github/workflows/build.yml`). To build locally, open the folder in Android Studio, or run `./gradlew assembleDebug` with the Android SDK installed.
+GitHub builds the APK on every push to `main` (see `.github/workflows/build.yml`). To build locally, open the folder in Android Studio, or run `./gradlew assembleDebug` with the Android SDK installed.
+
+### The signing key
+
+Android only lets an update install over Hisaab if it's signed with the same key. That key is made during each build from one secret phrase, the **SIGNING_SEED** repository secret, by `scripts/make_keystore.py`. The same phrase always makes the same key, so no key file is stored anywhere and nothing secret is in this repo.
+
+- **Keep a copy of the phrase** somewhere safe, such as your password manager. It's your backup of the key.
+- To set or change it: on GitHub, open the repo > **Settings > Secrets and variables > Actions > New repository secret**. Name it `SIGNING_SEED` and paste the phrase. Use at least 6 random words or 30 random characters.
+- A build on `main` stops with an error if the secret is missing, so an APK with the wrong key is never published.
+- Changing the phrase changes the key. Like the move from the old public key, that means: back up, uninstall, install, restore.
+
+### Moving to a new key (done once, December 2026)
+
+1. In the app on the old key: Settings > Google Sheet > **Back up now**, and check the Backup tab in your Sheet has rows.
+2. Uninstall Hisaab. This deletes the app's data from the phone; your Sheet keeps the backup.
+3. Install the new APK.
+4. Settings > Google Sheet: paste your web app link and secret word, tap **Save**, then **Restore everything**.
+5. Settings > Find payments: turn notification access on again, and SMS reading if you used it. Android removes these on uninstall.
+6. Settings > Privacy: turn app lock on again if you used it.

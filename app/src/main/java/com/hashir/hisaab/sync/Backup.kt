@@ -209,7 +209,7 @@ object Codec {
         .put("autoAccept", p.autoAccept).put("smsEnabled", p.smsEnabled).put("learnMode", p.learnMode)
         .put("watchedApps", p.watchedApps.entries.joinToString("\n") { "${it.key}=${it.value}" })
         .put("startOfMonthDay", p.startOfMonthDay).put("rollover", p.rollover).put("appLock", p.appLock)
-        .put("lastRecap", p.lastRecap)
+        .put("lastRecap", p.lastRecap).put("autoBackup", p.autoBackup)
         .put("accounts", p.accounts.joinToString("|"))
         .put("openingBalances", p.openingBalances.entries.joinToString("\n") { "${it.key}=${it.value}" })
 
@@ -224,6 +224,7 @@ object Codec {
         if (o.has("rollover")) putBoolean("rollover", o.getBoolean("rollover"))
         if (o.has("appLock")) putBoolean("appLock", o.getBoolean("appLock"))
         if (o.has("lastRecap")) putLong("lastRecap", o.getLong("lastRecap"))
+        if (o.has("autoBackup")) putBoolean("autoBackup", o.getBoolean("autoBackup"))
         if (o.has("accounts")) putString("accounts", o.getString("accounts"))
         if (o.has("openingBalances")) putString("openingBalances", o.getString("openingBalances"))
     }

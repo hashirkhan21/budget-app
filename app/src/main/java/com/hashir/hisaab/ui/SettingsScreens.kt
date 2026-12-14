@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -217,7 +218,7 @@ fun SettingsScreen(nav: NavHostController) {
                 NavRow(
                     "Sheet sync",
                     if (prefs.sheetUrl.isBlank()) "Not set up yet"
-                    else "Every ${prefs.syncHours} hours. ${prefs.lastSyncMessage}".trim(),
+                    else ((if (prefs.syncHours == 0) "Only when you tap. " else "Every ${prefs.syncHours} hours. ") + prefs.lastSyncMessage).trim(),
                 ) { nav.navigate("sheet") }
             }
 
@@ -746,13 +747,20 @@ fun SheetSetupScreen(nav: NavHostController) {
             OutlinedTextField(url, { url = it }, label = { Text("Web app link (script.google.com/macros/s/…/exec)") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(token, { token = it }, label = { Text("Secret word") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("Sync every", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(3, 6, 12).forEach { h ->
+            Text("Sync", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 3, 6, 12).forEach { h ->
                     FilterChip(prefs.syncHours == h, {
                         repo.prefs.edit { putInt("syncHours", h) }; Workers.schedule(ctx)
-                    }, { Text("$h hours") })
+                    }, { Text(if (h == 0) "Only when I tap" else "Every $h hours") })
                 }
+            }
+            if (prefs.syncHours == 0) Text("Payments reach the Sheet, and UBL emails reach the app, when you tap Save and sync now.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Full backup", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!prefs.autoBackup, { repo.prefs.edit { putBoolean("autoBackup", false) } }, { Text("Only when I tap") })
+                FilterChip(prefs.autoBackup, { repo.prefs.edit { putBoolean("autoBackup", true) } }, { Text("Once a day") })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy && url.isNotBlank(), onClick = {
@@ -777,9 +785,9 @@ fun SheetSetupScreen(nav: NavHostController) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider()
             Text("Full backup", fontWeight = FontWeight.SemiBold)
-            Text("Once a day Hisaab copies everything to a Backup tab in your Sheet: payments, the Recycle bin, " +
+            Text("Back up now copies everything to a Backup tab in your Sheet: payments, the Recycle bin, " +
                 "categories, budgets, accounts and balances, monthly bills, tasks, reminders, goals, lent and borrowed money " +
-                "and your settings. Notification and SMS text stays on the phone.",
+                "and your settings. With Once a day, it also happens after a sync. Notification and SMS text stays on the phone.",
                 style = MaterialTheme.typography.bodySmall)
             Text(if (prefs.lastBackupAt > 0) "Last backup: ${Fmt.dayTime(ctx, prefs.lastBackupAt)}" else "No backup yet",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -16,26 +16,28 @@ android {
         val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionCode = build
         versionName = "1.0.$build"
+        // The Redmi Note 13 is a 64-bit ARM phone; leaving out other chips keeps the APK small.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     signingConfigs {
-        // A fixed debug key kept in the repo, so every build can update the app in place
-        // without uninstalling it first. It's only for this personal app.
-        getByName("debug") {
-            storeFile = rootProject.file("keystore/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        // The release key is made in CI from the SIGNING_SEED repository secret (scripts/make_keystore.py).
+        // Nothing secret is kept in the repo.
+        create("release") {
+            System.getenv("HISAAB_KEYSTORE")?.let { path ->
+                storeFile = file(path)
+                storeType = "pkcs12"
+                storePassword = System.getenv("HISAAB_STORE_PASSWORD")
+                keyAlias = "hisaab"
+                keyPassword = System.getenv("HISAAB_STORE_PASSWORD")
+            }
         }
     }
 
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("debug")
-        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (System.getenv("HISAAB_KEYSTORE") != null) signingConfigs.getByName("release") else null
         }
     }
     compileOptions {
@@ -76,6 +78,8 @@ dependencies {
 
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
+    implementation("net.zetetic:sqlcipher-android:4.6.1@aar")
+    implementation("androidx.sqlite:sqlite:2.4.0")
     ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("androidx.work:work-runtime-ktx:2.10.0")

@@ -1,7 +1,7 @@
 name: Build APK
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'build-test/**' ]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +17,28 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Make the signing key from the SIGNING_SEED secret
+        env:
+          SIGNING_SEED: ${{ secrets.SIGNING_SEED }}
+        run: |
+          if [ -z "$SIGNING_SEED" ]; then
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+              echo "::error::Add the SIGNING_SEED repository secret (Settings > Secrets and variables > Actions)."
+              exit 1
+            fi
+            # Test branches only: a throwaway key, and nothing is published.
+            SIGNING_SEED="throwaway key for test builds only"
+          fi
+          pip install --quiet cryptography
+          pw=$(SIGNING_SEED="$SIGNING_SEED" python3 -I scripts/make_keystore.py "$RUNNER_TEMP/hisaab.p12")
+          echo "::add-mask::$pw"
+          echo "HISAAB_KEYSTORE=$RUNNER_TEMP/hisaab.p12" >> "$GITHUB_ENV"
+          echo "HISAAB_STORE_PASSWORD=$pw" >> "$GITHUB_ENV"
+          echo "Signing certificate:"
+          keytool -list -v -keystore "$RUNNER_TEMP/hisaab.p12" -storetype PKCS12 -storepass "$pw" | grep "SHA256:"
       - name: Test and build release APK
         run: |
           chmod +x gradlew
@@ -28,6 +50,7 @@ jobs:
           name: Hisaab-apk
           path: Hisaab.apk
       - name: Publish to the "latest" release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -35,6 +58,7 @@ jobs:
           gh release create latest Hisaab.apk --title "Hisaab build ${{ github.run_number }}" \
             --notes "Open this page on your phone and tap Hisaab.apk to download it."
       - name: Keep the APK on the apk branch
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

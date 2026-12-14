@@ -95,6 +95,7 @@ class SyncEngine(private val repo: Repo) {
      * here (such as an older script in the Sheet) doesn't stop the sync; it shows in Settings.
      */
     private suspend fun autoBackup() {
+        if (!repo.prefs.now.autoBackup) return
         if (System.currentTimeMillis() - repo.prefs.now.lastBackupAt < 20 * 3_600_000L) return
         try {
             Backup(repo).save()

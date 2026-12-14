@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
     entities = [
@@ -31,10 +32,29 @@ abstract class AppDb : RoomDatabase() {
 
     companion object {
         @Volatile private var instance: AppDb? = null
+        /** The encrypted database. Older builds used a plain file called hisaab.db. */
+        const val NAME = "hisaab-secure.db"
+
         fun get(context: Context): AppDb = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, AppDb::class.java, "hisaab.db")
+            instance ?: open(context.applicationContext).also { instance = it }
+        }
+
+        private fun open(ctx: Context): AppDb {
+            System.loadLibrary("sqlcipher")
+            var key = DbKey.get(ctx)
+            if (key == null) {
+                // The phone can no longer unlock the old key (rare, for example after a system reset of
+                // the Keystore). Set the unreadable file aside and start empty; Restore everything brings
+                // the data back from the Sheet.
+                val f = ctx.getDatabasePath(NAME)
+                if (f.exists()) f.renameTo(java.io.File(f.parentFile, "$NAME.unreadable-${System.currentTimeMillis()}"))
+                java.io.File(f.path + "-wal").delete(); java.io.File(f.path + "-shm").delete()
+                key = DbKey.newKey(ctx)
+            }
+            return Room.databaseBuilder(ctx, AppDb::class.java, NAME)
+                .openHelperFactory(SupportOpenHelperFactory(key))
                 .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
-                .build().also { instance = it }
+                .build()
         }
     }
 }
