@@ -24,13 +24,12 @@ jobs:
         env:
           SIGNING_SEED: ${{ secrets.SIGNING_SEED }}
         run: |
-          if [ -z "$SIGNING_SEED" ]; then
-            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
-              echo "::error::Add the SIGNING_SEED repository secret (Settings > Secrets and variables > Actions)."
-              exit 1
-            fi
-            # Test branches only: a throwaway key, and nothing is published.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            # Test branches always use a throwaway key, and nothing is published.
             SIGNING_SEED="throwaway key for test builds only"
+          elif [ -z "$SIGNING_SEED" ]; then
+            echo "::error::Add the SIGNING_SEED repository secret (Settings > Secrets and variables > Actions)."
+            exit 1
           fi
           pip install --quiet cryptography
           pw=$(SIGNING_SEED="$SIGNING_SEED" python3 -I scripts/make_keystore.py "$RUNNER_TEMP/hisaab.p12")
