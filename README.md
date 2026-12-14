@@ -1,6 +1,6 @@
 # Hisaab
 
-A personal Android app for a Redmi Note 13: budget tracker with Google Sheet sync, tasks and to-dos, and reminders.
+A personal Android app (Android 8 or newer, such as a Samsung S25 FE or a Redmi Note 13): budget tracker with Google Sheet sync, tasks and to-dos, and reminders.
 
 - **Money:** quick add with a calculator and one-tap repeats, categories with monthly budgets, 80% / 100% alerts and optional rollover, main categories (like Office) over categories, account balances and transfers, recurring bills with a 7-day preview, a dashboard with date filters and a money in and out chart, 6-month reports and a month-end forecast, savings goals, lent and borrowed money, a monthly summary, search and filters, CSV export, swipe to delete with a Recycle bin, and an inbox of payments found automatically. A new payment gets the category of the latest one with the same name (any capitals).
 - **Finding payments:** notifications from any banking or wallet app you link in **Settings > Banking apps** (UBL, Easypaisa, NayaPay and JazzCash come linked; HBL, Meezan, MCB, Alfalah, Askari, Allied and about 20 other banks and wallets are spotted for you), bank and wallet SMS, and bank alert emails (UBL to start with; add others in the app), read by your own Sheet script. SadaPay sends no alerts, so it has a quick-add shortcut. Everything is read on the phone; only the payments you keep go to your Sheet. **Settings > Find payments > What was read** shows every alert the app saw, with Delete on each entry, Delete all, and Add as payment for one it couldn't read.

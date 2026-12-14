@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">Hisaab</string>
     <string name="shortcut_expense">Add expense</string>
-    <string name="shortcut_sadapay">SadaPay expense</string>
     <string name="shortcut_task">Add task</string>
     <string name="widget_desc">This month\'s spending with quick add buttons</string>
 </resources>

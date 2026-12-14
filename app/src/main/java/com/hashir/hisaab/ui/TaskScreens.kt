@@ -379,13 +379,13 @@ fun RemindersScreen(nav: NavHostController) {
                     }
                 }
             }
-            item {
+            if (!batteryUnrestricted(ctx)) item {
                 Card(
                     onClick = { nav.navigate("battery") },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        "On Xiaomi phones, turn on Autostart for Hisaab so reminders still come after a restart. Tap for the steps.",
+                        "Your phone's battery saver can make reminders late. Tap for the steps for this phone.",
                         Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall,
                     )
                 }

@@ -49,7 +49,14 @@ class Prefs(context: Context) {
         val dbSetAsideAt: Long,
         /** When Start from scratch last wiped the app's data, or 0. */
         val resetAt: Long,
-    )
+        /** The account for the widget's second + button and the quick-add shortcut, or empty to pick one. */
+        val quickAccountSetting: String,
+    ) {
+        /** Your pick if it's still an account, otherwise SadaPay if you have it, otherwise your second account. */
+        val quickAccount: String?
+            get() = quickAccountSetting.takeIf { it in accounts }
+                ?: accounts.firstOrNull { it.equals("SadaPay", true) } ?: accounts.getOrNull(1)
+    }
 
     private val _state = MutableStateFlow(read())
     val state: StateFlow<Snapshot> get() = _state
@@ -84,6 +91,7 @@ class Prefs(context: Context) {
         emailProblem = sp.getString("emailProblem", "") ?: "",
         dbSetAsideAt = sp.getLong("dbSetAsideAt", 0),
         resetAt = sp.getLong("resetAt", 0),
+        quickAccountSetting = sp.getString("quickAccount", "") ?: "",
     )
 
     fun edit(block: SharedPreferences.Editor.() -> Unit) {

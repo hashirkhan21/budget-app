@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 /**
  * Alarms are wiped when the phone restarts or the clock changes, so put them back.
  * After a restart or an update, also reconnect the notification reader, which Android
- * doesn't always do by itself on Xiaomi phones.
+ * doesn't always do by itself on phones with strict battery savers.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

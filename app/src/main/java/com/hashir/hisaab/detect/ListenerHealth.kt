@@ -8,7 +8,7 @@ import androidx.core.app.NotificationManagerCompat
 
 /**
  * Android sometimes stops sending notifications to Hisaab even though access is still on,
- * most often right after an update or after Xiaomi's battery saver closes the app.
+ * most often right after an update or after the phone's battery saver puts the app to sleep.
  * This asks Android to connect the reader again. It costs nothing when it's already connected.
  */
 object ListenerHealth {

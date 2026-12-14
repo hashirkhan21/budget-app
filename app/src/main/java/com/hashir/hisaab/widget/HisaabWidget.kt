@@ -33,6 +33,7 @@ class HisaabWidget : AppWidgetProvider() {
     companion object {
         /** Redraws any widgets on the home screen. Does nothing when none are placed. */
         fun refresh(context: Context) {
+            QuickShortcut.update(context)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, HisaabWidget::class.java))
             if (ids.isEmpty()) return
@@ -61,7 +62,7 @@ class HisaabWidget : AppWidgetProvider() {
                 left >= 0 -> "${Money.fmt(left, p.currency)} left"
                 else -> "${Money.fmt(-left, p.currency)} over budget"
             }
-            val second = p.accounts.firstOrNull { it.equals("SadaPay", true) } ?: p.accounts.getOrNull(1)
+            val second = p.quickAccount
 
             for (id in ids) {
                 val v = RemoteViews(context.packageName, R.layout.widget_hisaab)

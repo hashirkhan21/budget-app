@@ -153,9 +153,9 @@ fun DetectionScreen(nav: NavHostController) {
                         )
                         if (listenerOn && !connected) {
                             Text(
-                                "This usually happens after an update or when Xiaomi's battery saver closes the app. " +
+                                "This usually happens after an update or when the phone's battery saver puts the app to sleep. " +
                                     "Tap Reconnect. If this card stays red, turn Hisaab off and on again under Notification access, " +
-                                    "and turn on Autostart.",
+                                    "and follow the battery steps.",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         } else {
@@ -182,7 +182,7 @@ fun DetectionScreen(nav: NavHostController) {
                             }
                             if (listenerOn && !connected) OutlinedButton(onClick = { ctx.tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { access() }
                             else Button(onClick = { ctx.tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { access() }
-                            if (!healthy) OutlinedButton(onClick = { nav.navigate("battery") }) { Text("Autostart") }
+                            if (!healthy) OutlinedButton(onClick = { nav.navigate("battery") }) { Text("Battery steps") }
                             if (!listenerOn) OutlinedButton(onClick = { ctx.tryStart(ctx.appDetails()) }) { Text("App info") }
                         }
                     }
@@ -200,8 +200,9 @@ fun DetectionScreen(nav: NavHostController) {
                         )
                     }
                     Text(
-                        "SadaPay may not show a notification when you send money from inside its app, so there's nothing to read. " +
-                            "Use the widget's + SadaPay button for those.",
+                        "Some apps, like SadaPay, don't show a notification when you send money from inside the app, so there's " +
+                            "nothing to read. Use the widget's second + button or the app icon's quick-add shortcut for those " +
+                            "(pick its account in Settings > Quick-add account).",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
                     )
@@ -365,35 +366,85 @@ fun DetectionScreen(nav: NavHostController) {
     }
 }
 
-// ---------------- Xiaomi battery help ----------------
+// ---------------- Keep Hisaab working (battery help for each phone) ----------------
+
+/** Which phone maker's battery steps to show. */
+internal enum class PhoneKind { SAMSUNG, XIAOMI, OTHER }
+
+internal fun phoneKind(): PhoneKind {
+    val m = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
+    return when {
+        "samsung" in m -> PhoneKind.SAMSUNG
+        "xiaomi" in m || "redmi" in m || "poco" in m -> PhoneKind.XIAOMI
+        else -> PhoneKind.OTHER
+    }
+}
+
+/** True when Android's battery optimisation is off for Hisaab ("Unrestricted" on Samsung, "No restrictions" on Xiaomi). */
+internal fun batteryUnrestricted(ctx: Context): Boolean =
+    ctx.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(ctx.packageName) == true
 
 @Composable
 fun BatteryHelpScreen(nav: NavHostController) {
     val ctx = LocalContext.current
     val notifOk = rememberOnResume { NotificationManagerCompat.from(ctx).areNotificationsEnabled() }
-    Scaffold(topBar = { BackBar("Reminders on time", { nav.popBackStack() }) }) { pad ->
+    val unrestricted = rememberOnResume { batteryUnrestricted(ctx) }
+    val kind = remember { phoneKind() }
+    Scaffold(topBar = { BackBar("Keep Hisaab working", { nav.popBackStack() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                "Hisaab doesn't run in the background. Android wakes it at each reminder's time and every few hours for the " +
-                    "Sheet sync, so it uses very little battery. Xiaomi's battery saver can still block it, so these four " +
-                    "settings make reminders dependable.",
+                "Hisaab doesn't run in the background. Android wakes it for each reminder, for each banking notification " +
+                    "and every few hours for the Sheet sync, so it uses very little battery. Your phone's battery saver can " +
+                    "still put it to sleep, and then reminders come late and payments aren't read. These steps stop that.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             HelpStep("1. Notifications", if (notifOk) "On" else "Off. Turn them on so reminders can show.", "Open notification settings") {
                 ctx.tryStart(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
             }
-            HelpStep("2. Autostart", "Turn on Autostart for Hisaab, so reminders come back after the phone restarts.", "Open Autostart") {
-                ctx.tryStart(
-                    Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
-                    ctx.appDetails(),
-                )
+            HelpStep(
+                "2. Battery: Unrestricted",
+                (if (unrestricted) "Done: Hisaab is unrestricted. " else "") + when (kind) {
+                    PhoneKind.SAMSUNG -> "In App info > Battery, choose Unrestricted."
+                    PhoneKind.XIAOMI -> "In App info > Battery saver, choose No restrictions."
+                    PhoneKind.OTHER -> "In App info > Battery (or Battery usage), choose Unrestricted or Don't optimise."
+                },
+                if (unrestricted) null else "Open App info",
+            ) { ctx.tryStart(ctx.appDetails()) }
+            when (kind) {
+                PhoneKind.SAMSUNG -> {
+                    HelpStep(
+                        "3. Never sleeping apps",
+                        "Settings > Battery > Background usage limits > Never sleeping apps, tap + and add Hisaab. " +
+                            "Also check that Hisaab isn't in Sleeping apps or Deep sleeping apps.",
+                        "Open battery settings",
+                    ) {
+                        ctx.tryStart(
+                            Intent().setComponent(ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity")),
+                            Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
+                            ctx.appDetails(),
+                        )
+                    }
+                    HelpStep("4. Keep it open in recent apps",
+                        "Open recent apps, tap the Hisaab icon at the top of its card and choose Keep open.", null) {}
+                }
+                PhoneKind.XIAOMI -> {
+                    HelpStep("3. Autostart", "Turn on Autostart for Hisaab, so it comes back after the phone restarts.", "Open Autostart") {
+                        ctx.tryStart(
+                            Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+                            ctx.appDetails(),
+                        )
+                    }
+                    HelpStep("4. Lock it in recent apps",
+                        "Open recent apps, long-press Hisaab and tap the lock icon. This stops the cleaner from closing it.", null) {}
+                }
+                PhoneKind.OTHER -> {
+                    HelpStep("3. Background activity",
+                        "If your phone has an Autostart, Launch or Background activity setting, allow it for Hisaab.", "Open App info") {
+                        ctx.tryStart(ctx.appDetails())
+                    }
+                }
             }
-            HelpStep("3. Battery saver", "In App info > Battery saver (or Battery), choose \"No restrictions\" for Hisaab.", "Open App info") {
-                ctx.tryStart(ctx.appDetails())
-            }
-            HelpStep("4. Lock it in recent apps",
-                "Open recent apps, long-press Hisaab and tap the lock icon. This stops the cleaner from closing it.", null) {}
             if (Build.VERSION.SDK_INT >= 31) {
                 HelpStep("If reminders are still late", "Check that \"Alarms and reminders\" is allowed for Hisaab.", "Open alarm setting") {
                     ctx.tryStart(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")), ctx.appDetails())

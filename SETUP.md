@@ -3,19 +3,28 @@
 ## 1. Install the app
 
 1. Download `Hisaab.apk` (from the chat, or from this repository's **Actions** tab > latest run > **Hisaab-apk**).
-2. Open it on your Redmi Note 13. If asked, allow your browser or file manager to **install unknown apps**.
+2. Open it on your phone. If asked, allow your browser or file manager to **install unknown apps**.
 3. Open Hisaab and allow notifications.
 
 Updates install over the old version and keep your data, because every build is signed with your own key (see "The signing key" below). Coming from a build made before December 14, 2026? Follow "Moving to a new key" at the end once.
 
-## 2. Keep reminders on time (Xiaomi / HyperOS)
+## 2. Keep Hisaab working (battery settings)
 
-In Hisaab: **Reminders** tab > the Xiaomi card, or **Settings > Keep reminders on time on Xiaomi**. It opens each screen for you:
+Phones put apps they think are idle to sleep, and then reminders come late and banking notifications aren't read. In Hisaab: **Settings > Keep Hisaab working** shows the steps for your phone and opens each screen for you. The **Reminders** tab shows a card until the battery step is done.
 
+**Samsung (One UI, such as the S25 FE):**
+- **Notifications**: on.
+- **Battery**: App info > Battery > **Unrestricted**.
+- **Never sleeping apps**: Settings > Battery > Background usage limits > **Never sleeping apps** > + > Hisaab. Make sure it isn't in Sleeping apps or Deep sleeping apps.
+- **Keep open**: in recent apps, tap the Hisaab icon on its card > **Keep open**.
+
+**Xiaomi, Redmi and Poco (HyperOS / MIUI):**
 - **Notifications**: on.
 - **Autostart**: on for Hisaab (Security app > Autostart). Without it, reminders don't come back after a restart.
 - **Battery saver**: App info > Battery saver > **No restrictions**.
 - **Lock in recents**: open recent apps, long-press Hisaab, tap the lock.
+
+**Other phones:** App info > Battery > **Unrestricted** (or "Don't optimise"), and allow any Autostart or Background activity setting.
 
 ## 3. Find payments automatically
 

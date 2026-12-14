@@ -21,7 +21,10 @@ class HisaabApp : Application() {
         instance = this
         repo = Repo(AppDb.get(this), Prefs(this), this)
         Notifier.createChannels(this)
-        appScope.launch { repo.seedIfEmpty(); repo.ensureAccounts(); repo.upgradeDefaults() }
+        appScope.launch {
+            repo.seedIfEmpty(); repo.ensureAccounts(); repo.upgradeDefaults()
+            com.hashir.hisaab.widget.QuickShortcut.update(this@HisaabApp)
+        }
         Workers.schedule(this)
     }
 

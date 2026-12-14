@@ -185,6 +185,7 @@ fun SettingsScreen(nav: NavHostController) {
     val prefs by repo.prefs.state.collectAsState()
     var editCurrency by remember { mutableStateOf(false) }
     var editStartDay by remember { mutableStateOf(false) }
+    var pickQuick by remember { mutableStateOf(false) }
     val listenerOn = rememberOnResume { hasNotificationAccess(ctx) }
     // Restoring a backup brings back the SMS switch, but Android's permission belongs to the install,
     // so after a reinstall the switch can say on while no SMS reaches the app.
@@ -193,7 +194,7 @@ fun SettingsScreen(nav: NavHostController) {
     }
     val smsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         repo.prefs.edit { putBoolean("smsEnabled", granted) }
-        if (!granted) Toast.makeText(ctx, "SMS permission wasn't given. See the Xiaomi steps if it's greyed out.", Toast.LENGTH_LONG).show()
+        if (!granted) Toast.makeText(ctx, "SMS permission wasn't given. If it's greyed out, open App info, tap ⋮ and allow restricted settings.", Toast.LENGTH_LONG).show()
     }
 
     Scaffold(topBar = { BackBar("Settings", { nav.popBackStack() }) }) { pad ->
@@ -212,6 +213,11 @@ fun SettingsScreen(nav: NavHostController) {
                 ) { on -> repo.prefs.edit { putBoolean("rollover", on) } }
             }
             item { NavRow("Currency", prefs.currency) { editCurrency = true } }
+            item {
+                NavRow("Quick-add account", (prefs.quickAccount ?: "None") + ", for the widget's second + button and the app icon shortcut") {
+                    pickQuick = true
+                }
+            }
             item {
                 NavRow("Budget month starts on", if (prefs.startOfMonthDay == 1) "The 1st" else "Day ${prefs.startOfMonthDay}") {
                     editStartDay = true
@@ -272,7 +278,7 @@ fun SettingsScreen(nav: NavHostController) {
             }
 
             item { SectionTitle("Reminders") }
-            item { NavRow("Keep reminders on time on Xiaomi", "Autostart, battery saver and notification steps") { nav.navigate("battery") } }
+            item { NavRow("Keep Hisaab working", "Battery steps for this phone, so reminders and payment reading aren't put to sleep") { nav.navigate("battery") } }
 
             item { SectionTitle("Start over") }
             item { NavRow("Start from scratch", "Delete payments, tasks and reminders on this phone. Settings and your Sheet stay") { nav.navigate("reset") } }
@@ -288,6 +294,24 @@ fun SettingsScreen(nav: NavHostController) {
         }
     }
 
+    if (pickQuick) AlertDialog(
+        onDismissRequest = { pickQuick = false },
+        title = { Text("Quick-add account") },
+        text = {
+            Column {
+                prefs.accounts.forEach { a ->
+                    TextButton(onClick = {
+                        repo.prefs.edit { putString("quickAccount", a) }
+                        pickQuick = false
+                        com.hashir.hisaab.widget.HisaabWidget.refresh(ctx)
+                        com.hashir.hisaab.widget.QuickShortcut.update(ctx)
+                    }) { Text(a) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { pickQuick = false }) { Text("Cancel") } },
+    )
     if (editCurrency) TextPrompt("Currency label", prefs.currency, onDismiss = { editCurrency = false }) { v ->
         if (v.isNotBlank()) repo.prefs.edit { putString("currency", v) }
     }

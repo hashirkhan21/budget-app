@@ -58,7 +58,7 @@
             android:layout_weight="1"
             android:background="@drawable/widget_button"
             android:gravity="center"
-            android:text="+ SadaPay"
+            android:text="+"
             android:textColor="#FFFFFFFF"
             android:textSize="13sp" />
     </LinearLayout>

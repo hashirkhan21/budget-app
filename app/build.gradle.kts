@@ -16,7 +16,7 @@ android {
         val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionCode = build
         versionName = "1.0.$build"
-        // The Redmi Note 13 is a 64-bit ARM phone; leaving out other chips keeps the APK small.
+        // Current phones (Samsung S25 FE, Redmi Note 13 and others) are 64-bit ARM; leaving out other chips keeps the APK small.
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

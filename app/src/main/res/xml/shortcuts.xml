@@ -3,18 +3,6 @@
     <shortcut
         android:enabled="true"
         android:icon="@drawable/ic_shortcut_add"
-        android:shortcutId="sadapay"
-        android:shortcutShortLabel="@string/shortcut_sadapay">
-        <intent
-            android:action="com.hashir.hisaab.QUICK_ADD"
-            android:targetClass="com.hashir.hisaab.MainActivity"
-            android:targetPackage="com.hashir.hisaab">
-            <extra android:name="account" android:value="SadaPay" />
-        </intent>
-    </shortcut>
-    <shortcut
-        android:enabled="true"
-        android:icon="@drawable/ic_shortcut_add"
         android:shortcutId="expense"
         android:shortcutShortLabel="@string/shortcut_expense">
         <intent
