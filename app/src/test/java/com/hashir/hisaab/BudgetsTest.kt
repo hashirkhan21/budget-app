@@ -38,8 +38,8 @@ class BudgetsTest {
     }
 
     @Test fun aBigOverspendNeverMakesABudgetNegative() {
-        val carry = Budgets.carry(cats, listOf(spend(2, 5000000)), rollover = true)
-        // Fuel would be -30,000, so it counts as 0 and the total is just food.
+        val carry = Budgets.carry(cats, listOf(spend(1, 2000000), spend(2, 5000000)), rollover = true)
+        // Food used all of its budget, and fuel would be -30,000, so it counts as 0 and the total is just food.
         assertEquals(2000000L, Budgets.total(cats, carry))
     }
 
