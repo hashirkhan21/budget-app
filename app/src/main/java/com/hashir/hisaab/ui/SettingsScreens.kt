@@ -226,9 +226,12 @@ fun SettingsScreen(nav: NavHostController) {
             item {
                 NavRow(
                     "Read banking app notifications",
-                    if (listenerOn) "On. Easypaisa, NayaPay, JazzCash, UBL and the other apps you list are read on the phone."
-                    else "Off. Tap to allow Hisaab to read Easypaisa, NayaPay, JazzCash and UBL notifications.",
+                    if (listenerOn) "On. The banking apps you link are read on the phone."
+                    else "Off. Tap to allow Hisaab to read your banking apps' notifications.",
                 ) { nav.navigate("detection") }
+            }
+            item {
+                NavRow("Banking apps", "Link HBL, Meezan, JazzCash or any other bank or wallet app on your phone") { nav.navigate("bankapps") }
             }
             item {
                 SwitchRow(
@@ -889,6 +892,7 @@ fun DetectionScreen(nav: NavHostController) {
         mutableStateOf(prefs.watchedApps.entries.joinToString("\n") { "${it.key}=${it.value}" })
     }
     var watchPkg by remember { mutableStateOf<String?>(null) }
+    var showRaw by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(topBar = { BackBar("Find payments", { nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
@@ -986,16 +990,23 @@ fun DetectionScreen(nav: NavHostController) {
 
             item { SectionTitle("Apps to read") }
             item {
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    Text("One per line: app package = account name. Use learn mode below to find an app's package.",
-                        style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(apps, { apps = it }, minLines = 3, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                    Row {
-                        TextButton(onClick = { repo.prefs.setWatchedApps(Prefs.parseApps(apps)); Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show() }) {
-                            Text("Save list")
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        prefs.watchedApps.values.distinct().joinToString(", ").ifEmpty { "No apps linked yet." },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(onClick = { nav.navigate("bankapps") }) { Text("Add or change banking apps") }
+                    TextButton(onClick = { showRaw = !showRaw }) { Text(if (showRaw) "Hide the list as text" else "Edit the list as text") }
+                    if (showRaw) {
+                        Text("One per line: app package = account name.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(apps, { apps = it }, minLines = 3, modifier = Modifier.fillMaxWidth(),
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                        Row {
+                            TextButton(onClick = { repo.prefs.setWatchedApps(Prefs.parseApps(apps)); Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show() }) {
+                                Text("Save list")
+                            }
+                            TextButton(onClick = { apps = Prefs.DEFAULT_APPS }) { Text("Reset to default") }
                         }
-                        TextButton(onClick = { apps = Prefs.DEFAULT_APPS }) { Text("Reset to default") }
                     }
                 }
             }

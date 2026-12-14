@@ -227,6 +227,7 @@ private fun AppRoot(incoming: MutableState<Intent?>) {
                 composable("accounts") { AccountsScreen(nav) }
                 composable("sheet") { SheetSetupScreen(nav) }
                 composable("detection") { DetectionScreen(nav) }
+                composable("bankapps") { com.hashir.hisaab.ui.BankAppsScreen(nav) }
                 composable("battery") { BatteryHelpScreen(nav) }
                 composable("dashboard") { DashboardScreen(nav) }
                 composable("reports") { ReportsScreen(nav) }

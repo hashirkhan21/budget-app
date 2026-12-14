@@ -22,7 +22,7 @@ class SmsReceiver : BroadcastReceiver() {
                 for ((sender, parts) in bySender) {
                     val text = parts.joinToString("") { it.displayMessageBody ?: "" }
                     if (!TxnParser.looksLikeMoney(text)) continue
-                    val account = accountFor(sender, text) ?: continue
+                    val account = accountFor(sender, text, app.repo.prefs.now.accounts) ?: continue
                     val at = parts.first().timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
                     Detector.handle(TxnSource.SMS, sender, account, text, at)
                 }
@@ -32,8 +32,13 @@ class SmsReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun accountFor(sender: String, text: String): String? {
+    private fun accountFor(sender: String, text: String, accounts: List<String>): String? {
         val s = "$sender $text".lowercase()
+        // Your own accounts first, so a bank you added (like HBL) gets its SMS.
+        // The sender's name (like "HBL") decides first, then the message text.
+        val byLength = accounts.sortedByDescending { it.length }
+        byLength.firstOrNull { BankCatalog.mentions(sender, it) }?.let { return it }
+        byLength.firstOrNull { BankCatalog.mentions(text, it) }?.let { return it }
         return when {
             "sadapay" in s -> "SadaPay"
             "nayapay" in s -> "NayaPay"
