@@ -10,6 +10,8 @@
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!-- SMS reading is optional, so the app still installs on devices without a phone line. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Lets the banking app picker list the apps in your app drawer. Nothing about them leaves the phone. -->
