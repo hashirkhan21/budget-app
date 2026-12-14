@@ -111,6 +111,15 @@ fun DashboardScreen(nav: NavHostController) {
     val cur = prefs.currency
 
     val txns = all.filter { account == null || it.account == account }
+    // For the in-and-out chart: spending and transfers sent, against income and transfers received.
+    val moneyOut = all.filter {
+        (it.type == TxnType.EXPENSE && (account == null || it.account == account)) ||
+            (it.type == TxnType.TRANSFER && account != null && it.account == account)
+    }
+    val moneyIn = all.filter {
+        (it.type == TxnType.INCOME && (account == null || it.account == account)) ||
+            (it.type == TxnType.TRANSFER && (account == null || it.toAccount == account))
+    }
     val spentList = txns.filter { it.type == TxnType.EXPENSE }
     val incomeList = txns.filter { it.type == TxnType.INCOME }
     val spent = spentList.sumOf { it.amount }
@@ -224,6 +233,10 @@ fun DashboardScreen(nav: NavHostController) {
                     }
                 }
             }
+            if (moneyOut.isNotEmpty() || moneyIn.isNotEmpty()) {
+                item { SectionTitle("Money in and out") }
+                item { InOutChart(moneyOut, moneyIn, range, cur) }
+            }
             if (focusList.isNotEmpty()) {
                 item { SectionTitle(if (focused != null) "${focused.name} over time" else "Over time") }
                 item { TrendChart(focusList, range, cur) }
@@ -308,6 +321,78 @@ private fun BucketRow(b: Bucket, total: Double, cur: String, expanded: Boolean, 
             modifier = Modifier.fillMaxWidth().padding(start = 48.dp).height(6.dp),
             color = Color(b.color), strokeCap = StrokeCap.Round,
         )
+    }
+}
+
+/** Money out and money in side by side, per day for short ranges and per month for long ones. */
+@Composable
+private fun InOutChart(out: List<Txn>, inn: List<Txn>, range: Range, cur: String) {
+    val both = out + inn
+    val first = maxOf(range.start, both.minOf { it.timestamp })
+    val last = minOf(range.end, maxOf(System.currentTimeMillis(), both.maxOf { it.timestamp }) + 1)
+    val byMonth = last - first > 62 * DAY
+    val labelFmt = SimpleDateFormat(if (byMonth) "MMM" else "d MMM", Locale.getDefault())
+    val keys = mutableListOf<Long>()
+    val c = Calendar.getInstance().apply { timeInMillis = first; Periods.startOfDay(this); if (byMonth) set(Calendar.DAY_OF_MONTH, 1) }
+    while (c.timeInMillis < last && keys.size < 400) {
+        keys.add(c.timeInMillis)
+        if (byMonth) c.add(Calendar.MONTH, 1) else c.add(Calendar.DAY_OF_MONTH, 1)
+    }
+    fun sum(list: List<Txn>): List<Double> {
+        val v = DoubleArray(keys.size)
+        list.forEach { t ->
+            val i = keys.indexOfLast { it <= t.timestamp }
+            if (i >= 0) v[i] += t.amount
+        }
+        return v.toList()
+    }
+    val outV = sum(out)
+    val inV = sum(inn)
+    val max = (outV + inV).maxOrNull()?.takeIf { it > 0 } ?: 1.0
+    val outColor = ExpenseRed
+    val inColor = IncomeGreen
+    val totalOut = out.sumOf { it.amount }
+    val totalIn = inn.sumOf { it.amount }
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("Out", style = MaterialTheme.typography.labelMedium, color = outColor)
+                    Text(Money.fmt(totalOut, cur), fontWeight = FontWeight.SemiBold)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("In", style = MaterialTheme.typography.labelMedium, color = inColor)
+                    Text(Money.fmt(totalIn, cur), fontWeight = FontWeight.SemiBold)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Difference", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text((if (totalIn >= totalOut) "+" else "−") + Money.fmt(kotlin.math.abs(totalIn - totalOut), cur), fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Canvas(Modifier.fillMaxWidth().height(130.dp)) {
+                val n = keys.size.coerceAtLeast(1)
+                val slot = size.width / n
+                val w = (slot * 0.38f).coerceAtLeast(1f)
+                for (i in 0 until n) {
+                    val x = i * slot + slot * 0.1f
+                    val ho = (outV.getOrElse(i) { 0.0 } / max).toFloat() * size.height
+                    val hi = (inV.getOrElse(i) { 0.0 } / max).toFloat() * size.height
+                    if (ho > 0f) drawRoundRect(outColor, Offset(x, size.height - ho), Size(w, ho), CornerRadius(w / 4, w / 4))
+                    if (hi > 0f) drawRoundRect(inColor, Offset(x + w, size.height - hi), Size(w, hi), CornerRadius(w / 4, w / 4))
+                }
+            }
+            if (keys.isNotEmpty()) Row(Modifier.fillMaxWidth()) {
+                Text(labelFmt.format(Date(keys.first())), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                Text(labelFmt.format(Date(keys.last())), style = MaterialTheme.typography.labelSmall)
+            }
+            Text(
+                "Out is spending" + (if (out.any { it.type == TxnType.TRANSFER }) " and transfers sent" else "") +
+                    ". In is income and transfers received.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
     }
 }
 

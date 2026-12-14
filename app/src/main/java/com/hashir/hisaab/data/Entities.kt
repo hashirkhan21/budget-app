@@ -49,6 +49,8 @@ data class Txn(
     val updatedAt: Long = System.currentTimeMillis(),
     /** For a transfer, the account the money went to. Empty otherwise. */
     @ColumnInfo(defaultValue = "") val toAccount: String = "",
+    /** When it went to the Recycle bin. 0 means deleted for good, waiting for the Sheet to hear about it. */
+    val deletedAt: Long? = null,
 )
 
 @Entity(tableName = "categories")
@@ -125,6 +127,8 @@ data class TaskItem(
     val done: Boolean = false,
     val doneAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    /** When it went to the Recycle bin, or null when it's in your list. */
+    val deletedAt: Long? = null,
 )
 
 @Entity(tableName = "reminders")
@@ -134,6 +138,8 @@ data class Reminder(
     val at: Long,
     val repeat: String = Repeat.NONE,
     val enabled: Boolean = true,
+    /** When it went to the Recycle bin, or null when it's in your list. */
+    val deletedAt: Long? = null,
 )
 
 /** What the notification and SMS readers saw, kept on the phone so you can check and tune detection. */

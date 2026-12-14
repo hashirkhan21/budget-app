@@ -269,7 +269,11 @@ fun HomeScreen(nav: NavHostController) {
             if (recent.isEmpty()) item {
                 Text("No transactions this month.", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(recent, key = { it.id }) { t -> TxnRow(t, catMap, cur) { ui.openTxn(t, false) } }
+            items(recent, key = { it.id }) { t ->
+                SwipeToDelete({ ui.deleteWithUndo("Payment", { repo.deleteTxn(t) }, { repo.restoreTxn(t) }) }) {
+                    TxnRow(t, catMap, cur) { ui.openTxn(t, false) }
+                }
+            }
             item { Spacer(Modifier.height(96.dp)) }
         }
     }
@@ -571,7 +575,11 @@ fun TransactionsScreen(nav: NavHostController, catFilter: Long) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                items(txs, key = { it.id }) { t -> TxnRow(t, catMap, prefs.currency) { ui.openTxn(t, false) } }
+                items(txs, key = { it.id }) { t ->
+                    SwipeToDelete({ ui.deleteWithUndo("Payment", { repo.deleteTxn(t) }, { repo.restoreTxn(t) }) }) {
+                        TxnRow(t, catMap, prefs.currency) { ui.openTxn(t, false) }
+                    }
+                }
             }
             item { Spacer(Modifier.height(96.dp)) }
         }
@@ -663,6 +671,7 @@ fun InboxScreen(nav: NavHostController) {
 
 @Composable
 fun TxnEditor(initial: Txn, isNew: Boolean, onClose: () -> Unit) {
+    val ui = LocalUi.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs by repo.prefs.state.collectAsState()
@@ -858,10 +867,12 @@ fun TxnEditor(initial: Txn, isNew: Boolean, onClose: () -> Unit) {
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this transaction?") },
-        text = { Text("It's also removed from your Google Sheet at the next sync.") },
+        text = { Text("It goes to the Recycle bin for 30 days, and leaves your Google Sheet at the next sync.") },
         confirmButton = {
             TextButton(onClick = {
-                scope.launch { repo.deleteTxn(initial); confirmDelete = false; onClose() }
+                val t = initial
+                ui.deleteWithUndo("Payment", { repo.deleteTxn(t) }, { repo.restoreTxn(t) })
+                confirmDelete = false; onClose()
                 Toast.makeText(ctx, "Deleted", Toast.LENGTH_SHORT).show()
             }) { Text("Delete") }
         },

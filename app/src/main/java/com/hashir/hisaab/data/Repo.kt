@@ -27,9 +27,22 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         HisaabWidget.refresh(context)
     }
 
+    /** Moves a payment to the Recycle bin. It stops counting everywhere and leaves the Sheet at the next sync. */
     suspend fun deleteTxn(t: Txn) {
-        db.txns().upsert(t.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        db.txns().upsert(t.copy(deleted = true, deletedAt = now, dirty = true, updatedAt = now))
         HisaabWidget.refresh(context)
+    }
+
+    /** Brings a payment back from the Recycle bin. The next sync puts it back in the Sheet. */
+    suspend fun restoreTxn(t: Txn) {
+        db.txns().upsert(t.copy(deleted = false, deletedAt = null, dirty = true, updatedAt = System.currentTimeMillis()))
+        HisaabWidget.refresh(context)
+    }
+
+    /** Deletes for good. If the Sheet hasn't heard about the deletion yet, the row waits for the next sync. */
+    suspend fun deleteTxnForever(t: Txn) {
+        if (t.dirty) db.txns().upsert(t.copy(deleted = true, deletedAt = 0)) else db.txns().hardDelete(t.id)
     }
 
     private fun payeeKey(merchant: String) = merchant.trim().lowercase()
@@ -148,7 +161,19 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         }
     }
 
+    /** Moves a task to the Recycle bin and cancels its reminder. */
     suspend fun deleteTask(t: TaskItem) {
+        AlarmScheduler.cancelTask(context, t.id)
+        db.tasks().update(t.copy(deletedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun restoreTask(t: TaskItem) {
+        val back = t.copy(deletedAt = null)
+        db.tasks().update(back)
+        AlarmScheduler.scheduleTask(context, back)
+    }
+
+    suspend fun deleteTaskForever(t: TaskItem) {
         AlarmScheduler.cancelTask(context, t.id)
         db.tasks().delete(t)
     }
@@ -166,9 +191,39 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         AlarmScheduler.scheduleReminder(context, r)
     }
 
+    /** Moves a reminder to the Recycle bin and cancels its alarm. */
     suspend fun deleteReminder(r: Reminder) {
         AlarmScheduler.cancelReminder(context, r.id)
+        db.reminders().update(r.copy(deletedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun restoreReminder(r: Reminder) {
+        val back = r.copy(deletedAt = null)
+        db.reminders().update(back)
+        AlarmScheduler.scheduleReminder(context, back)
+    }
+
+    suspend fun deleteReminderForever(r: Reminder) {
+        AlarmScheduler.cancelReminder(context, r.id)
         db.reminders().delete(r)
+    }
+
+    // ---------- Recycle bin ----------
+
+    /** Items stay in the Recycle bin for this long, then go for good. */
+    val binDays = 30
+
+    suspend fun emptyBinOlderThan(days: Int = binDays) {
+        val before = System.currentTimeMillis() - days * 86_400_000L
+        db.tasks().purge(before)
+        db.reminders().purge(before)
+        db.txns().purgeDeleted(before)
+    }
+
+    suspend fun emptyBin() {
+        db.tasks().binned().first().forEach { deleteTaskForever(it) }
+        db.reminders().binned().first().forEach { deleteReminderForever(it) }
+        db.txns().binned().first().forEach { deleteTxnForever(it) }
     }
 
     suspend fun rescheduleAll() {

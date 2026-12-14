@@ -1,5 +1,8 @@
 package com.hashir.hisaab.ui
 
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,9 +11,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.hashir.hisaab.data.Reminder
 import com.hashir.hisaab.data.TaskItem
 import com.hashir.hisaab.data.Txn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** Which editor is open. Editors float over every screen, so the quick-add shortcut works anywhere. */
-class UiState {
+class UiState(private val scope: CoroutineScope) {
+    val snackbar = SnackbarHostState()
+
     var txn by mutableStateOf<Txn?>(null)
     var txnIsNew by mutableStateOf(false)
     var task by mutableStateOf<TaskItem?>(null)
@@ -21,6 +28,16 @@ class UiState {
     fun openTxn(t: Txn, isNew: Boolean) { txn = t; txnIsNew = isNew }
     fun openTask(t: TaskItem, isNew: Boolean) { task = t; taskIsNew = isNew }
     fun openReminder(r: Reminder, isNew: Boolean) { reminder = r; reminderIsNew = isNew }
+
+    /** Deletes [what] (into the Recycle bin) and offers Undo for a few seconds. */
+    fun deleteWithUndo(what: String, delete: suspend () -> Unit, undo: suspend () -> Unit) {
+        scope.launch {
+            delete()
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar("$what moved to the Recycle bin", actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (r == SnackbarResult.ActionPerformed) undo()
+        }
+    }
 }
 
 val LocalUi = staticCompositionLocalOf<UiState> { error("No UiState") }

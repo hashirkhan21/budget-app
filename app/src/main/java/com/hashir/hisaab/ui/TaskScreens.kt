@@ -132,7 +132,7 @@ fun TasksScreen(nav: NavHostController) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text("Clear completed tasks") }, onClick = {
-                            menu = false; scope.launch { repo.db.tasks().clearDone() }
+                            menu = false; scope.launch { repo.db.tasks().clearDone(System.currentTimeMillis()) }
                         })
                     }
                 },
@@ -184,7 +184,9 @@ fun TasksScreen(nav: NavHostController) {
                 )
             }
             items(shown, key = { it.id }) { t ->
-                TaskRow(t, onToggle = { scope.launch { repo.toggleTask(t) } }, onClick = { ui.openTask(t, false) })
+                SwipeToDelete({ ui.deleteWithUndo("Task", { repo.deleteTask(t) }, { repo.restoreTask(t) }) }) {
+                    TaskRow(t, onToggle = { scope.launch { repo.toggleTask(t) } }, onClick = { ui.openTask(t, false) })
+                }
             }
             item { Spacer(Modifier.height(96.dp)) }
         }
@@ -228,6 +230,7 @@ private fun TaskRow(t: TaskItem, onToggle: () -> Unit, onClick: () -> Unit) {
 
 @Composable
 fun TaskEditor(initial: TaskItem, isNew: Boolean, onClose: () -> Unit) {
+    val ui = LocalUi.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf(initial.title) }
@@ -257,7 +260,7 @@ fun TaskEditor(initial: TaskItem, isNew: Boolean, onClose: () -> Unit) {
                     title = { Text(if (isNew) "New task" else "Edit task") },
                     navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close") } },
                     actions = {
-                        if (!isNew) IconButton(onClick = { scope.launch { repo.deleteTask(initial); onClose() } }) {
+                        if (!isNew) IconButton(onClick = { val t = initial; ui.deleteWithUndo("Task", { repo.deleteTask(t) }, { repo.restoreTask(t) }); onClose() }) {
                             Icon(Icons.Filled.Delete, "Delete")
                         }
                         TextButton(onClick = { save() }, enabled = title.isNotBlank()) { Text("Save", fontWeight = FontWeight.Bold) }
@@ -392,6 +395,7 @@ fun RemindersScreen(nav: NavHostController) {
             }
             items(list, key = { it.id }) { r ->
                 val past = !r.enabled || r.at < System.currentTimeMillis()
+                SwipeToDelete({ ui.deleteWithUndo("Reminder", { repo.deleteReminder(r) }, { repo.restoreReminder(r) }) }) {
                 Row(
                     Modifier.fillMaxWidth().clickable { ui.openReminder(r, false) }.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -414,6 +418,7 @@ fun RemindersScreen(nav: NavHostController) {
                         }
                     })
                 }
+                }
             }
             item { Spacer(Modifier.height(96.dp)) }
         }
@@ -422,6 +427,7 @@ fun RemindersScreen(nav: NavHostController) {
 
 @Composable
 fun ReminderEditor(initial: Reminder, isNew: Boolean, onClose: () -> Unit) {
+    val ui = LocalUi.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf(initial.title) }
@@ -451,7 +457,7 @@ fun ReminderEditor(initial: Reminder, isNew: Boolean, onClose: () -> Unit) {
                     title = { Text(if (isNew) "New reminder" else "Edit reminder") },
                     navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close") } },
                     actions = {
-                        if (!isNew) IconButton(onClick = { scope.launch { repo.deleteReminder(initial); onClose() } }) {
+                        if (!isNew) IconButton(onClick = { val r = initial; ui.deleteWithUndo("Reminder", { repo.deleteReminder(r) }, { repo.restoreReminder(r) }); onClose() }) {
                             Icon(Icons.Filled.Delete, "Delete")
                         }
                         TextButton(onClick = { save() }, enabled = title.isNotBlank() && !inPast) { Text("Save", fontWeight = FontWeight.Bold) }

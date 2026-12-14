@@ -55,8 +55,15 @@ interface TxnDao {
     @Query("UPDATE transactions SET dirty = 0 WHERE id = :id AND updatedAt = :updatedAt")
     suspend fun markClean(id: String, updatedAt: Long)
 
-    @Query("DELETE FROM transactions WHERE deleted = 1 AND dirty = 0")
-    suspend fun purgeDeleted()
+    /** Removes binned payments older than [before], once the Sheet has heard they were deleted. */
+    @Query("DELETE FROM transactions WHERE deleted = 1 AND dirty = 0 AND IFNULL(deletedAt, 0) < :before")
+    suspend fun purgeDeleted(before: Long)
+
+    @Query("SELECT * FROM transactions WHERE deleted = 1 AND deletedAt > 0 ORDER BY deletedAt DESC")
+    fun binned(): Flow<List<Txn>>
+
+    @Query("DELETE FROM transactions WHERE id = :id")
+    suspend fun hardDelete(id: String)
 
     /** Money in minus money out per account, counting transfers out. Transfers in are in [transfersIn]. */
     @Query("""SELECT account AS name, SUM(CASE WHEN type = 'INCOME' THEN amount ELSE -amount END) AS total
@@ -181,10 +188,10 @@ interface RecurringDao {
 
 @Dao
 interface TaskDao {
-    @Query("SELECT * FROM tasks ORDER BY done, CASE WHEN dueAt IS NULL THEN 1 ELSE 0 END, dueAt, priority DESC, createdAt DESC")
+    @Query("SELECT * FROM tasks WHERE deletedAt IS NULL ORDER BY done, CASE WHEN dueAt IS NULL THEN 1 ELSE 0 END, dueAt, priority DESC, createdAt DESC")
     fun all(): Flow<List<TaskItem>>
 
-    @Query("SELECT * FROM tasks WHERE done = 0 AND remind = 1 AND dueAt IS NOT NULL")
+    @Query("SELECT * FROM tasks WHERE deletedAt IS NULL AND done = 0 AND remind = 1 AND dueAt IS NOT NULL")
     suspend fun withReminders(): List<TaskItem>
 
     @Query("SELECT * FROM tasks WHERE id = :id")
@@ -199,16 +206,23 @@ interface TaskDao {
     @Delete
     suspend fun delete(t: TaskItem)
 
-    @Query("DELETE FROM tasks WHERE done = 1")
-    suspend fun clearDone()
+    /** "Clear done" moves finished tasks to the Recycle bin. */
+    @Query("UPDATE tasks SET deletedAt = :at WHERE done = 1 AND deletedAt IS NULL")
+    suspend fun clearDone(at: Long)
+
+    @Query("SELECT * FROM tasks WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun binned(): Flow<List<TaskItem>>
+
+    @Query("DELETE FROM tasks WHERE deletedAt IS NOT NULL AND deletedAt < :before")
+    suspend fun purge(before: Long)
 }
 
 @Dao
 interface ReminderDao {
-    @Query("SELECT * FROM reminders ORDER BY enabled DESC, at")
+    @Query("SELECT * FROM reminders WHERE deletedAt IS NULL ORDER BY enabled DESC, at")
     fun all(): Flow<List<Reminder>>
 
-    @Query("SELECT * FROM reminders WHERE enabled = 1")
+    @Query("SELECT * FROM reminders WHERE deletedAt IS NULL AND enabled = 1")
     suspend fun enabledOnce(): List<Reminder>
 
     @Query("SELECT * FROM reminders WHERE id = :id")
@@ -222,6 +236,12 @@ interface ReminderDao {
 
     @Delete
     suspend fun delete(r: Reminder)
+
+    @Query("SELECT * FROM reminders WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun binned(): Flow<List<Reminder>>
+
+    @Query("DELETE FROM reminders WHERE deletedAt IS NOT NULL AND deletedAt < :before")
+    suspend fun purge(before: Long)
 }
 
 @Dao

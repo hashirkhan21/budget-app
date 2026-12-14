@@ -53,7 +53,7 @@ class SyncEngine(private val repo: Repo) {
             put("transactions", arr)
         })
         dirty.forEach { repo.db.txns().markClean(it.id, it.updatedAt) }
-        repo.db.txns().purgeDeleted()
+        repo.emptyBinOlderThan()
 
         // Things the script found in Gmail.
         val inbox = reply.optJSONArray("inbox") ?: JSONArray()

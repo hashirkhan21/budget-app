@@ -89,6 +89,7 @@ class DailyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     override suspend fun doWork(): Result {
         RecurringRunner.run(applicationContext)
         val repo = (applicationContext as HisaabApp).repo
+        repo.emptyBinOlderThan()
         repo.db.detection().trim(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
         MonthlyRecap.maybeSend(applicationContext)
         com.hashir.hisaab.detect.ListenerHealth.nudge(applicationContext)

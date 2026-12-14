@@ -22,9 +22,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
@@ -148,7 +150,8 @@ fun NavHostController.goTab(route: String) {
 @Composable
 private fun AppRoot(incoming: MutableState<Intent?>) {
     val nav = rememberNavController()
-    val ui = remember { UiState() }
+    val uiScope = rememberCoroutineScope()
+    val ui = remember { UiState(uiScope) }
     val ctx = LocalContext.current
     val prefs by repo.prefs.state.collectAsState()
     val pending by remember { repo.db.txns().pending() }.collectAsState(initial = emptyList())
@@ -191,6 +194,7 @@ private fun AppRoot(incoming: MutableState<Intent?>) {
         val onTab = tabs.any { route.startsWith(it.route) }
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(ui.snackbar) },
             bottomBar = {
                 if (onTab) NavigationBar {
                     tabs.forEach { tab ->
@@ -228,6 +232,7 @@ private fun AppRoot(incoming: MutableState<Intent?>) {
                 composable("reports") { ReportsScreen(nav) }
                 composable("goals") { GoalsScreen(nav) }
                 composable("debts") { DebtsScreen(nav) }
+                composable("bin") { com.hashir.hisaab.ui.RecycleBinScreen(nav) }
             }
         }
         Editors(ui)

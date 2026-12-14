@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Txn::class, Category::class, Recurring::class, TaskItem::class, Reminder::class, DetectionEntry::class,
         MerchantRule::class, Goal::class, Debt::class, CategoryGroup::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
@@ -31,7 +31,7 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var instance: AppDb? = null
         fun get(context: Context): AppDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDb::class.java, "hisaab.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
         }
     }
@@ -49,6 +49,16 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `merchant_rules` (`merchant` TEXT NOT NULL, `categoryId` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`merchant`))")
         db.execSQL("CREATE TABLE IF NOT EXISTS `goals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT NOT NULL, `target` REAL NOT NULL, `saved` REAL NOT NULL, `targetDate` INTEGER, `createdAt` INTEGER NOT NULL, `done` INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS `debts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `person` TEXT NOT NULL, `original` REAL NOT NULL, `remaining` REAL NOT NULL, `theyOweMe` INTEGER NOT NULL, `note` TEXT NOT NULL, `dueAt` INTEGER, `createdAt` INTEGER NOT NULL, `settled` INTEGER NOT NULL)")
+    }
+}
+
+/** Version 3 adds the Recycle bin: a deletion time on payments, tasks and reminders. Nothing is removed. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `deletedAt` INTEGER")
+        db.execSQL("UPDATE `transactions` SET `deletedAt` = `updatedAt` WHERE `deleted` = 1")
+        db.execSQL("ALTER TABLE `tasks` ADD COLUMN `deletedAt` INTEGER")
+        db.execSQL("ALTER TABLE `reminders` ADD COLUMN `deletedAt` INTEGER")
     }
 }
 

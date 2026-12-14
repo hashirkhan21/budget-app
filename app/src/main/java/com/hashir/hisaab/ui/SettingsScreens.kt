@@ -245,6 +245,7 @@ fun SettingsScreen(nav: NavHostController) {
                 ) { on -> repo.prefs.edit { putBoolean("autoAccept", on) } }
             }
             item { NavRow("Detection log and message tester", "See what was read and fix what's missed") { nav.navigate("detection") } }
+            item { NavRow("Recycle bin", "Restore deleted payments, tasks and reminders") { nav.navigate("bin") } }
 
             item { SectionTitle("Privacy") }
             item {

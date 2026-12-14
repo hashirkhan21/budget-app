@@ -43,7 +43,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val repo = (context.applicationContext as HisaabApp).repo
         if (kind == AlarmScheduler.KIND_REMINDER) {
             val r = repo.db.reminders().get(id) ?: return
-            if (!r.enabled && !snooze) return
+            if (r.deletedAt != null || (!r.enabled && !snooze)) return
             Notifier.reminder(context, kind, id, r.title, null)
             if (!snooze) {
                 val next = Periods.nextOccurrence(r.at, r.repeat)
@@ -52,7 +52,7 @@ class AlarmReceiver : BroadcastReceiver() {
             }
         } else {
             val t = repo.db.tasks().get(id) ?: return
-            if (t.done) return
+            if (t.done || t.deletedAt != null) return
             Notifier.reminder(context, kind, id, t.title, t.notes.ifBlank { null })
         }
     }
