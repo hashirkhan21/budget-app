@@ -2,12 +2,19 @@
 
 A personal Android app for a Redmi Note 13: budget tracker with Google Sheet sync, tasks and to-dos, and reminders.
 
-- **Money:** quick add with a calculator and one-tap repeats, categories with monthly budgets, 80% / 100% alerts and optional rollover, main categories (like Office) over categories, account balances and transfers, recurring bills with a 7-day preview, a dashboard with date filters, 6-month reports and a month-end forecast, savings goals, lent and borrowed money, a monthly summary, search and filters, CSV export, and an inbox of payments found in Easypaisa and NayaPay notifications, bank SMS and UBL emails. Payee categories are learned as you go.
-- **Extras:** home screen widget, app lock with fingerprint or screen lock.
+- **Money:** quick add with a calculator and one-tap repeats, categories with monthly budgets, 80% / 100% alerts and optional rollover, main categories (like Office) over categories, account balances and transfers, recurring bills with a 7-day preview, a dashboard with date filters and a money in and out chart, 6-month reports and a month-end forecast, savings goals, lent and borrowed money, a monthly summary, search and filters, CSV export, swipe to delete with a Recycle bin, and an inbox of payments found automatically. A new payment gets the category of the latest one with the same name (any capitals).
+- **Finding payments:** Easypaisa, NayaPay, JazzCash and UBL app notifications, bank and wallet SMS, and UBL alert emails (read by your own Sheet script). SadaPay sends no alerts, so it has a quick-add shortcut. Everything is read on the phone; only the payments you keep go to your Sheet.
+- **Sync and backup:** transactions sync to your Google Sheet every 3, 6 or 12 hours or only when you tap. A full backup of everything (accounts, categories, budgets, bills, tasks, reminders, goals, settings) goes to a Backup tab once a day or only when you tap, and **Restore everything** brings it back on a new install.
+- **Privacy:** the app's database is encrypted on the phone, Android cloud backup is off, and app lock (fingerprint or screen lock) also hides amounts on the widget.
 - **Tasks:** quick to-dos, due dates, times, priorities, repeats, reminders.
 - **Reminders:** a notification at the time you pick, with Done and Snooze.
-- **Battery:** no background service. Exact alarms for reminders, WorkManager every few hours for sync.
+- **Extras:** home screen widget.
+- **Battery:** no background service. Exact alarms for reminders, WorkManager for sync.
 
-Setup steps are in [SETUP.md](SETUP.md).
+Setup steps, the Sheet script, the signing key and how to move to a new phone are in [SETUP.md](SETUP.md).
 
-Built with Kotlin, Jetpack Compose (Material 3), Room and WorkManager.
+## Builds
+
+GitHub Actions builds a signed release APK on every push to `main` and publishes it as the **latest** release. The signing key is made during the build from the `SIGNING_SEED` repository secret, so no key or password is stored in this repo. See "The signing key" in SETUP.md.
+
+Built with Kotlin, Jetpack Compose (Material 3), Room with SQLCipher, and WorkManager.

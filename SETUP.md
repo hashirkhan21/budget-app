@@ -6,7 +6,7 @@
 2. Open it on your Redmi Note 13. If asked, allow your browser or file manager to **install unknown apps**.
 3. Open Hisaab and allow notifications.
 
-Updates install over the old version and keep your data, because every build is signed with the same key.
+Updates install over the old version and keep your data, because every build is signed with your own key (see "The signing key" below). Coming from a build made before December 14, 2026? Follow "Moving to a new key" at the end once.
 
 ## 2. Keep reminders on time (Xiaomi / HyperOS)
 
@@ -19,18 +19,20 @@ In Hisaab: **Reminders** tab > the Xiaomi card, or **Settings > Keep reminders o
 
 ## 3. Find payments automatically
 
-None of SadaPay, UBL, Easypaisa or NayaPay offer a way for outside apps to connect to a personal account, so Hisaab reads the alerts they already send you, on the phone:
+None of SadaPay, UBL, Easypaisa, NayaPay or JazzCash offer a way for outside apps to connect to a personal account, so Hisaab reads the alerts they already send you, on the phone:
 
 | Account | How it's picked up |
 |---|---|
-| Easypaisa, NayaPay | Their app notifications (Settings > Find payments > Turn on) |
-| UBL | Its alert emails, read by your Sheet's script in your own Google account |
+| Easypaisa, NayaPay, JazzCash | Their app notifications (Settings > Find payments > Turn on) |
+| UBL | Its app notifications and SMS on the phone, and its alert emails, read by your Sheet's script in your own Google account |
 | Any bank SMS | Optional: Settings > Read bank SMS |
 | SadaPay | No alerts, so quick-add: long-press the Hisaab icon > **SadaPay expense** |
 
 **Turning on notification reading.** Settings > Find payments > **Turn on**, then switch on Hisaab. Because the app wasn't installed from the Play Store, Android may grey the switch out. Then: **App info > ⋮ (top right) > Allow restricted settings**, and try again. The same applies to the SMS permission.
 
 **If payments stop being picked up** (most often right after installing a new version): open Settings > Find payments. If the top card is red and says Android isn't sending notifications to Hisaab, tap **Reconnect**. If it stays red, switch Hisaab off and on again under Notification access, and turn on Autostart for Hisaab. The "Last read from each app" list shows when each app last sent something Hisaab could read. SadaPay may not show any notification for money you send from inside its app; add those with the widget's + SadaPay button.
+
+JazzCash is added for you as an account, linked to the JazzCash app. If you restore an older backup, it's added again afterwards.
 
 Found payments wait in the inbox on the Home screen for a tap to confirm. Turn on **Add found payments without asking** once you trust it.
 
