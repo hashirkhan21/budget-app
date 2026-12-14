@@ -32,6 +32,8 @@ None of SadaPay, UBL, Easypaisa, NayaPay or JazzCash offer a way for outside app
 
 **If payments stop being picked up** (most often right after installing a new version): open Settings > Find payments. If the top card is red and says Android isn't sending notifications to Hisaab, tap **Reconnect**. If it stays red, switch Hisaab off and on again under Notification access, and turn on Autostart for Hisaab. The "Last read from each app" list shows when each app last sent something Hisaab could read. SadaPay may not show any notification for money you send from inside its app; add those with the widget's + SadaPay button.
 
+**Adding another bank or wallet** (HBL, Meezan, Askari or any other): Settings > **Banking apps**. Banks and wallets it recognises on your phone are listed with a **Link** button; for any other app, search for it by name. Pick which account its payments go to, or type a new account name. **Change** and **Remove** are next to each linked app. No code change or update is needed. Bank SMS go to an account whose name appears in the sender or message, so an account named HBL gets HBL's SMS.
+
 JazzCash is added for you as an account, linked to the JazzCash app. If you restore an older backup, it's added again afterwards.
 
 Found payments wait in the inbox on the Home screen for a tap to confirm. Turn on **Add found payments without asking** once you trust it.
