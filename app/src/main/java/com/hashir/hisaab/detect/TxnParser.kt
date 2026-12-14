@@ -16,7 +16,7 @@ object TxnParser {
     private val skip = Regex(
         "\\b(otp|one[- ]?time|verification code|passcode|do not share|never share|log ?in|sign ?in|" +
             "failed|unsuccessful|declined|insufficient|request(?:ed)? (?:money|payment)|requesting|" +
-            "offer|avail|win|chance|discount|promo|cashback upto|limited time|due date|bill is due|reminder)\\b",
+            "offer|avail(?!\\.?\\s*(?:limit|lmt|bal))|win|chance|discount|promo|cashback upto|limited time|due date|bill is due|reminder)\\b",
         opt
     )
 

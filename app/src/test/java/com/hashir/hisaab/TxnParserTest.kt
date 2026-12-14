@@ -38,6 +38,13 @@ class TxnParserTest {
     @Test fun raastReceived() = received("Raast payment of Rs 5,000 received from Ali", 5000.0)
     @Test fun sentToYou() = received("Rs. 1,000 sent to your account by Bilal", 1000.0)
     @Test fun walletAdded() = received("Money Received\nPKR 10,000 has been added to your wallet", 10000.0)
+    // UBL card charges come by SMS from a short code, worded "is charged ... for PKR".
+    @Test fun ublCardCharge() = spent("UBL MasterCard *-4365 is charged on 14/12/26 at 01:15 PM for PKR 350.00 at FOODPANDA. " +
+        "Avl Limit PKR 50,000.00. For queries call 111-825-888", 350.0, "FOODPANDA")
+    @Test fun ublCardChargeAvailLimit() = spent("UBL MasterCard *-4365 is charged on 14/12/26 at 01:15 PM for PKR 3,500.00 at " +
+        "Imtiaz Store. Avail. Limit: PKR 46,500.00", 3500.0, "Imtiaz Store")
+    @Test fun ublCardChargeAvailableBal() = spent("UBL MasterCard *-4365 is charged on 14/12/26 at 01:15 PM for PKR 35.50. " +
+        "Available Bal PKR 1,000", 35.5)
     @Test fun ublDebit() = spent("UBL: Your A/C ****1234 has been debited with PKR 4,250.00 on 13-12-2026. Avl Bal PKR 20,000", 4250.0)
     @Test fun ublCredit() = received("UBL: PKR 15,000.00 credited to your A/C ****1234 from HASSAN. Avl Bal PKR 35,000", 15000.0)
 

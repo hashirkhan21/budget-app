@@ -186,6 +186,11 @@ fun SettingsScreen(nav: NavHostController) {
     var editCurrency by remember { mutableStateOf(false) }
     var editStartDay by remember { mutableStateOf(false) }
     val listenerOn = rememberOnResume { hasNotificationAccess(ctx) }
+    // Restoring a backup brings back the SMS switch, but Android's permission belongs to the install,
+    // so after a reinstall the switch can say on while no SMS reaches the app.
+    val smsGranted = rememberOnResume {
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+    }
     val smsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         repo.prefs.edit { putBoolean("smsEnabled", granted) }
         if (!granted) Toast.makeText(ctx, "SMS permission wasn't given. See the Xiaomi steps if it's greyed out.", Toast.LENGTH_LONG).show()
@@ -235,10 +240,12 @@ fun SettingsScreen(nav: NavHostController) {
             }
             item {
                 SwitchRow(
-                    "Read bank SMS", "Picks up payment SMS as they arrive. Old messages are never read.",
-                    prefs.smsEnabled,
+                    "Read bank SMS",
+                    if (prefs.smsEnabled && !smsGranted) "Off: Android's SMS permission is missing, which happens after a reinstall. Tap to allow it."
+                    else "Picks up payment SMS as they arrive. Old messages are never read.",
+                    prefs.smsEnabled && smsGranted,
                 ) { on ->
-                    if (on && ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
+                    if (on && !smsGranted) {
                         smsPerm.launch(Manifest.permission.RECEIVE_SMS)
                     } else repo.prefs.edit { putBoolean("smsEnabled", on) }
                 }
