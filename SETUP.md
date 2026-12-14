@@ -64,6 +64,8 @@ What happens after that:
 
 **From build 3:** the script no longer works out amounts from bank emails itself. It passes the email text to the app, which reads it with the same rules it uses for notifications and SMS, so a fix to the app fixes both. The Summary tab's "this month" tables now follow the budget-month start day set in the app. The old script keeps working with build 3, but update it the same way (paste, then Edit > New version) to get both changes.
 
+**December 14 update (safer backups):** Back up now first writes to a new **Backup (saving)** tab and only swaps it in once every row is there, keeping the one before it as **Backup (previous)**. A backup that stops part way can no longer leave the Sheet with half a backup. Restore uses Backup (previous) if the newest one is incomplete. The old script still works, but update it the same way (paste, keep your `TOKEN` line, then Edit > New version) to get this.
+
 "Anyone" access only means the link works without a Google sign-in; without the secret word the script refuses every request.
 
 ## 5. Getting the most out of it
