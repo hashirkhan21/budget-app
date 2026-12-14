@@ -281,14 +281,14 @@ interface AccountDao {
     @Query("DELETE FROM accounts")
     suspend fun clear()
 
-    @Query("UPDATE transactions SET account = :new, dirty = 1, updatedAt = :now WHERE account = :old")
-    suspend fun renameInTxns(old: String, new: String, now: Long)
+    @Query("UPDATE transactions SET account = :newName, dirty = 1, updatedAt = :now WHERE account = :old")
+    suspend fun renameInTxns(old: String, newName: String, now: Long)
 
-    @Query("UPDATE transactions SET toAccount = :new, dirty = 1, updatedAt = :now WHERE toAccount = :old")
-    suspend fun renameInTransfers(old: String, new: String, now: Long)
+    @Query("UPDATE transactions SET toAccount = :newName, dirty = 1, updatedAt = :now WHERE toAccount = :old")
+    suspend fun renameInTransfers(old: String, newName: String, now: Long)
 
-    @Query("UPDATE recurring SET account = :new WHERE account = :old")
-    suspend fun renameInRecurring(old: String, new: String)
+    @Query("UPDATE recurring SET account = :newName WHERE account = :old")
+    suspend fun renameInRecurring(old: String, newName: String)
 }
 
 /** Everything a full backup holds, read and written in one go. */
