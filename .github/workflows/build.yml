@@ -42,6 +42,12 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease
+      - name: Show the lint report
+        if: always()
+        run: cat app/build/reports/lint-results-release.txt 2>/dev/null || true
+      - name: Show the database schema on test builds
+        if: always() && github.ref != 'refs/heads/main'
+        run: cat app/schemas/com.hashir.hisaab.data.AppDb/*.json | tail -c 60000 || true
       - name: Keep the lint report
         if: always()
         uses: actions/upload-artifact@v4
