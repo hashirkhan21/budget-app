@@ -21,6 +21,11 @@ import java.util.Locale
  */
 class SyncEngine(private val repo: Repo) {
 
+    companion object {
+        /** Payments per request to the Sheet. */
+        const val CHUNK = 300
+    }
+
     data class Result(val pushed: Int, val imported: Int, val unread: Int = 0) {
         /** What to show after a sync. */
         fun message(): String = "Synced. Sent $pushed change${if (pushed == 1) "" else "s"}" +
@@ -35,34 +40,37 @@ class SyncEngine(private val repo: Repo) {
         val groups = repo.db.groups().allOnce().associateBy { it.id }
 
         val dirty = repo.db.txns().dirty().filter { it.deleted || it.status == TxnStatus.CONFIRMED }
-        val arr = JSONArray()
         val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-        dirty.forEach { t ->
-            arr.put(JSONObject().apply {
-                put("id", t.id)
-                put("date", dateFmt.format(Date(t.timestamp)))
-                put("timestamp", t.timestamp)
-                put("type", t.type)
-                put("amount", Money.toRupees(t.amount))
-                put("category", t.categoryId?.let { cats[it]?.name } ?: "")
-                put("account", t.account)
-                put("merchant", t.merchant)
-                put("note", t.note)
-                put("source", t.source)
-                put("deleted", t.deleted)
-                put("updatedAt", t.updatedAt)
-                put("toAccount", t.toAccount)
-                put("group", t.categoryId?.let { cats[it]?.groupId }?.let { groups[it]?.name } ?: "")
-            })
+        fun enc(t: Txn) = JSONObject().apply {
+            put("id", t.id)
+            put("date", dateFmt.format(Date(t.timestamp)))
+            put("timestamp", t.timestamp)
+            put("type", t.type)
+            put("amount", Money.toRupees(t.amount))
+            put("category", t.categoryId?.let { cats[it]?.name } ?: "")
+            put("account", t.account)
+            put("merchant", t.merchant)
+            put("note", t.note)
+            put("source", t.source)
+            put("deleted", t.deleted)
+            put("updatedAt", t.updatedAt)
+            put("toAccount", t.toAccount)
+            put("group", t.categoryId?.let { cats[it]?.groupId }?.let { groups[it]?.name } ?: "")
         }
-        val reply = SheetClient.call(p.sheetUrl, JSONObject().apply {
-            put("token", p.sheetToken)
-            put("action", "sync")
-            put("transactions", arr)
-            // The Summary tab's "this month" starts on the same day as the app's budget month.
-            put("startDay", p.startOfMonthDay)
-        })
-        dirty.forEach { repo.db.txns().markClean(it.id, it.updatedAt) }
+        // Sent in parts, each marked as sent once the Sheet has it, so a big change (renaming an account
+        // touches every payment) can't time out as one request and then be retried from the start forever.
+        var reply = JSONObject()
+        val parts = if (dirty.isEmpty()) listOf(emptyList()) else dirty.chunked(CHUNK)
+        for (part in parts) {
+            reply = SheetClient.call(p.sheetUrl, JSONObject().apply {
+                put("token", p.sheetToken)
+                put("action", "sync")
+                put("transactions", JSONArray().apply { part.forEach { put(enc(it)) } })
+                // The Summary tab's "this month" starts on the same day as the app's budget month.
+                put("startDay", p.startOfMonthDay)
+            })
+            part.forEach { repo.db.txns().markClean(it.id, it.updatedAt) }
+        }
         repo.emptyBinOlderThan()
 
         // Things the script found in Gmail.
@@ -151,7 +159,7 @@ class SyncEngine(private val repo: Repo) {
     }
 
     /**
-     * Once a day, after a sync, everything else is copied to the Sheet's Backup tab too. A problem
+     * After each sync, when anything changed, everything else is copied to the Sheet's Backup tab too. A problem
      * here (such as an older script in the Sheet) doesn't stop the sync; it shows in Settings.
      */
     private suspend fun autoBackup() {
@@ -160,9 +168,10 @@ class SyncEngine(private val repo: Repo) {
         // After Start from scratch, or when the app had to start empty, the Sheet holds the only full copy.
         // Don't replace it on its own; Back up now (or Restore) makes that choice.
         if (maxOf(p.resetAt, p.dbSetAsideAt) > p.lastBackupAt) return
-        if (System.currentTimeMillis() - repo.prefs.now.lastBackupAt < 20 * 3_600_000L) return
+        // After every sync, but only when something changed since the last backup, so a restore brings
+        // back what you had at the last sync instead of up to a day earlier.
         try {
-            Backup(repo).save()
+            Backup(repo).save(auto = true)
         } catch (e: Exception) {
             repo.prefs.edit { putString("backupProblem", e.message ?: e.javaClass.simpleName) }
         }

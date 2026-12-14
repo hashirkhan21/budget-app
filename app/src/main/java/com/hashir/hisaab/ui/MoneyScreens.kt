@@ -184,6 +184,40 @@ fun HomeScreen(nav: NavHostController) {
                     }
                 }
             }
+            val now = System.currentTimeMillis()
+            val lastGood = maxOf(prefs.lastBackupAt, prefs.backupCheckedAt)
+            val backupDays = if (lastGood > 0) ((now - lastGood) / 86_400_000L).toInt() else -1
+            val linked = prefs.sheetUrl.isNotBlank()
+            val nag = prefs.dbSetAsideAt == 0L && now > prefs.backupNagUntil && net.isNotEmpty() &&
+                (!linked || backupDays < 0 || backupDays >= 3)
+            if (nag) item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(
+                            when {
+                                !linked -> "Your records are only on this phone"
+                                backupDays < 0 -> "Nothing is backed up yet"
+                                else -> "Last backup was $backupDays days ago"
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            if (!linked) "Link your Google Sheet so a lost or reset phone doesn't lose them."
+                            else "Back up now so your Sheet holds what's in the app today.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Row {
+                            TextButton(onClick = { nav.navigate("sheet") }) { Text(if (linked) "Back up" else "Set up Sheet") }
+                            TextButton(onClick = {
+                                repo.prefs.edit { putLong("backupNagUntil", now + (if (linked) 3L else 7L) * 86_400_000L) }
+                            }) { Text("Later") }
+                        }
+                    }
+                }
+            }
             item { ShortcutTiles(nav) }
             if (pending.isNotEmpty()) item {
                 Card(

@@ -49,7 +49,8 @@ function doPost(e) {
       if (body.action === 'sync') return out(sync(body.transactions || [], body.startDay));
       if (body.action === 'ack') return out(ack(body.ids || []));
       if (body.action === 'restore') return out(restore());
-      if (body.action === 'backup') return out(saveBackup(body.rows || [], body.at));
+      if (body.action === 'backup') return out(saveBackup(body.rows || [], body.at, body.device));
+      if (body.action === 'backupInfo') return out(backupInfo());
       if (body.action === 'readBackup') return out(readBackup());
       if (body.action === 'emailSources') return out(saveEmailSources(body.sources || []));
       return out({ ok: false, error: 'Unknown action' });
@@ -89,29 +90,50 @@ function sync(list, startDay) {
   const rowOf = {};
   for (let i = 1; i < data.length; i++) rowOf[data[i][0]] = i + 1;
 
-  const toDelete = [];
-  const toAppend = [];
+  // Every change is made in memory and written back in one go, so a big edit (renaming an account
+  // changes every payment) takes seconds instead of timing out row by row.
+  const rows = data.slice(1);
+  const remove = {};
   let changed = 0;
+  let deleted = 0;
   list.forEach(function (t) {
     const row = rowOf[t.id];
     if (t.deleted) {
-      if (row) toDelete.push(row);
+      if (row) { remove[row - 2] = true; deleted++; }
       return;
     }
     const values = [
       t.id, new Date(Number(t.timestamp)), TYPE_LABEL[t.type] || 'Expense', Number(t.amount),
-      t.category || '', t.account || '', t.merchant || '', t.note || '', t.source || '', new Date(Number(t.updatedAt)),
-      t.toAccount || '', t.group || '',
+      asText(t.category), asText(t.account), asText(t.merchant), asText(t.note), asText(t.source), new Date(Number(t.updatedAt)),
+      asText(t.toAccount), asText(t.group),
     ];
-    if (row) sh.getRange(row, 1, 1, values.length).setValues([values]);
-    else toAppend.push(values);
+    if (row) rows[row - 2] = values;
+    else { rows.push(values); rowOf[t.id] = rows.length + 1; }
     changed++;
   });
-  if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, TX_HEADERS.length).setValues(toAppend);
-  toDelete.sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
-  if (sh.getLastRow() > 2) sh.getRange(2, 1, sh.getLastRow() - 1, TX_HEADERS.length).sort({ column: 2, ascending: false });
+  const kept = rows.filter(function (r, i) { return !remove[i] && r[0]; }).map(function (r) {
+    while (r.length < TX_HEADERS.length) r.push('');
+    // Text read back from the Sheet loses its protecting apostrophe, so it gets it again here.
+    [4, 5, 6, 7, 8, 10, 11].forEach(function (c) { if (typeof r[c] === 'string') r[c] = asText(r[c]); });
+    return r.slice(0, TX_HEADERS.length);
+  });
+  kept.sort(function (x, y) { return new Date(y[1]).getTime() - new Date(x[1]).getTime(); });
+  // New values first, then clear only the rows left over below them, so nothing is blank in between.
+  if (kept.length) sh.getRange(2, 1, kept.length, TX_HEADERS.length).setValues(kept);
+  const oldRows = data.length - 1;
+  if (oldRows > kept.length) sh.getRange(kept.length + 2, 1, oldRows - kept.length, TX_HEADERS.length).clearContent();
   ensureSummary(startDay);
-  return { ok: true, changed: changed, deleted: toDelete.length, inbox: readInbox() };
+  return { ok: true, changed: changed, deleted: deleted, inbox: readInbox() };
+}
+
+/**
+ * Text from notifications and SMS is stored as text: one starting with = + - or @ would otherwise run as
+ * a formula, and one like 0300 1234567 would turn into a number.
+ */
+function asText(v) {
+  const s = String(v == null ? '' : v);
+  if (/^[=+\-@]/.test(s) || /^[0-9][0-9.,\s]*$/.test(s)) return "'" + s;
+  return s;
 }
 
 function restore() {
@@ -141,10 +163,9 @@ const BACKUP_PREVIOUS = 'Backup (previous)';
 /** Where a new backup is written first. It only becomes "Backup" once every row is in. */
 const BACKUP_SAVING = 'Backup (saving)';
 
-function saveBackup(rows, at) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
+function saveBackup(rows, at, device) {
+  // doPost already holds the script lock, so two saves can't run at once.
+  {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     // A half-written copy from a run that stopped part way is thrown away, never used.
     const stale = ss.getSheetByName(BACKUP_SAVING);
@@ -153,6 +174,7 @@ function saveBackup(rows, at) {
     const saved = new Date(Number(at) || Date.now());
     const values = [['Table', 'Data (saved ' + Utilities.formatDate(saved, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') + ', do not edit)']];
     rows.forEach(function (r) { values.push([String(r[0]), String(r[1])]); });
+    values.push(['device', String(device || '')]);
     values.push(['saved-at', String(saved.getTime())]);
     if (sh.getMaxRows() < values.length) sh.insertRowsAfter(sh.getMaxRows(), values.length - sh.getMaxRows());
     sh.getRange(1, 1, values.length, 2).setNumberFormat('@').setValues(values);
@@ -168,8 +190,6 @@ function saveBackup(rows, at) {
     }
     sh.setName(BACKUP_SHEET);
     return { ok: true, saved: rows.length };
-  } finally {
-    lock.releaseLock();
   }
 }
 
@@ -180,14 +200,29 @@ function readBackupTab(name) {
   const data = sh.getDataRange().getValues();
   const rows = [];
   let at = 0;
+  let device = '';
   for (let i = 1; i < data.length; i++) {
     const table = String(data[i][0]);
     if (!table) continue;
     if (table === 'saved-at') { at = Number(data[i][1]) || 0; continue; }
+    if (table === 'device') { device = String(data[i][1]); continue; }
     rows.push([table, String(data[i][1])]);
   }
   if (!at) return null;
-  return { ok: true, at: at, rows: rows };
+  return { ok: true, at: at, device: device, rows: rows };
+}
+
+/** When the backup was saved and by which phone, without sending the whole backup. */
+function backupInfo() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(BACKUP_SHEET);
+  if (!sh || sh.getLastRow() < 3) return { ok: true, at: 0, device: '' };
+  const last = sh.getRange(sh.getLastRow() - 1, 1, 2, 2).getValues();
+  const info = { ok: true, at: 0, device: '' };
+  last.forEach(function (r) {
+    if (String(r[0]) === 'saved-at') info.at = Number(r[1]) || 0;
+    if (String(r[0]) === 'device') info.device = String(r[1]);
+  });
+  return info;
 }
 
 function readBackup() {

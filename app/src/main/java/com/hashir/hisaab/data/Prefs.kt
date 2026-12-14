@@ -35,7 +35,7 @@ class Prefs(context: Context) {
         val lastBackupAt: Long,
         /** Why the last automatic backup didn't work, or empty. */
         val backupProblem: String,
-        /** Back up once a day after a sync. Off means only when you tap Back up now. */
+        /** Back up after each sync when something changed. Off means only when you tap Back up now. */
         val autoBackup: Boolean,
         /** Which set of built-in accounts and apps has been added, so new ones (like JazzCash) are added once. */
         val defaultsVersion: Int,
@@ -51,6 +51,14 @@ class Prefs(context: Context) {
         val resetAt: Long,
         /** The account for the widget's second + button and the quick-add shortcut, or empty to pick one. */
         val quickAccountSetting: String,
+        /** Fingerprint of the last backup sent, so an automatic backup is skipped when nothing changed. */
+        val lastBackupHash: String,
+        /** A random id for this install, written with each backup. */
+        val deviceId: String,
+        /** Until when the "not backed up" card on Home stays hidden after Later. */
+        val backupNagUntil: Long,
+        /** Last time the Sheet's backup was known to match the app (a backup, a restore, or nothing changed). */
+        val backupCheckedAt: Long,
     ) {
         /** Your pick if it's still an account, otherwise SadaPay if you have it, otherwise your second account. */
         val quickAccount: String?
@@ -92,6 +100,10 @@ class Prefs(context: Context) {
         dbSetAsideAt = sp.getLong("dbSetAsideAt", 0),
         resetAt = sp.getLong("resetAt", 0),
         quickAccountSetting = sp.getString("quickAccount", "") ?: "",
+        lastBackupHash = sp.getString("lastBackupHash", "") ?: "",
+        deviceId = sp.getString("deviceId", "") ?: "",
+        backupNagUntil = sp.getLong("backupNagUntil", 0L),
+        backupCheckedAt = sp.getLong("backupCheckedAt", 0L),
     )
 
     fun edit(block: SharedPreferences.Editor.() -> Unit) {

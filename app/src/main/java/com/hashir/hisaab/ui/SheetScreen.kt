@@ -161,7 +161,7 @@ fun SheetSetupScreen(nav: NavHostController) {
             Text("Full backup", style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!prefs.autoBackup, { repo.prefs.edit { putBoolean("autoBackup", false) } }, { Text("Only when I tap") })
-                FilterChip(prefs.autoBackup, { repo.prefs.edit { putBoolean("autoBackup", true) } }, { Text("Once a day") })
+                FilterChip(prefs.autoBackup, { repo.prefs.edit { putBoolean("autoBackup", true) } }, { Text("After each sync") })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy && url.isNotBlank(), onClick = {
@@ -187,7 +187,7 @@ fun SheetSetupScreen(nav: NavHostController) {
             Text("Full backup", fontWeight = FontWeight.SemiBold)
             Text("Back up now copies everything to a Backup tab in your Sheet: payments, the Recycle bin, " +
                 "categories, budgets, accounts and balances, monthly bills, tasks, reminders, goals, lent and borrowed money " +
-                "and your settings. With Once a day, it also happens after a sync. Notification and SMS text stays on the phone.",
+                "and your settings. With After each sync, it also happens after a sync when something changed. Notification and SMS text stays on the phone.",
                 style = MaterialTheme.typography.bodySmall)
             Text(if (prefs.lastBackupAt > 0) "Last backup: ${Fmt.dayTime(ctx, prefs.lastBackupAt)}" else "No backup yet",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -203,7 +203,7 @@ fun SheetSetupScreen(nav: NavHostController) {
                     status = try {
                         val info = withContext(Dispatchers.IO) {
                             SyncEngine(repo).sync()
-                            Backup(repo).save()
+                            Backup(repo).save()!!
                         }
                         "Backed up ${info.counts.values.sum()} items to your Sheet"
                     } catch (e: Exception) { "Didn't work: ${friendlyBackupError(e.message ?: e.javaClass.simpleName)}" }

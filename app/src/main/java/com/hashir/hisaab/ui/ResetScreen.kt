@@ -75,7 +75,7 @@ fun ResetScreen(nav: NavHostController) {
                     busy = true; status = "Backing up…"
                     scope.launch {
                         status = try {
-                            val info = withContext(Dispatchers.IO) { Backup(repo).save() }
+                            val info = withContext(Dispatchers.IO) { Backup(repo).save()!! }
                             "Backed up ${info.counts["txn"] ?: 0} payments and everything else."
                         } catch (e: Exception) { "Backup didn't work: ${e.message ?: e.javaClass.simpleName}" }
                         busy = false

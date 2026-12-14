@@ -31,8 +31,12 @@ class Backup(private val repo: Repo) {
 
     data class Info(val at: Long, val counts: Map<String, Int>)
 
-    /** Sends everything to the Sheet. Returns how many records went. */
-    suspend fun save(): Info {
+    /**
+     * Sends everything to the Sheet. Returns how many records went, or null when [auto] found nothing
+     * changed since the last backup. An automatic backup also won't replace a newer backup that another
+     * phone saved; that shows in Settings and waits for you to tap Back up now.
+     */
+    suspend fun save(auto: Boolean = false): Info? {
         val p = repo.prefs.now
         require(p.sheetUrl.isNotBlank()) { "Add your Sheet link first" }
         val b = repo.db.backup()
@@ -53,16 +57,41 @@ class Backup(private val repo: Repo) {
         add("debt", b.debts(), Codec::debt)
         add("txn", b.txns(), Codec::txn)
         rows.put(JSONArray().put("settings").put(Codec.settings(p).toString()))
+        val fingerprint = sha1(rows.toString())
+        if (auto && fingerprint == p.lastBackupHash) {
+            repo.prefs.edit { putLong("backupCheckedAt", System.currentTimeMillis()) }
+            return null
+        }
+        val device = Device.label(repo.prefs)
+        if (auto) {
+            val info = try {
+                SheetClient.call(p.sheetUrl, JSONObject().put("token", p.sheetToken).put("action", "backupInfo"))
+            } catch (e: Exception) {
+                // An older script doesn't know this request; it backs up as before.
+                if (e.message?.contains("Unknown action", true) == true) null else throw e
+            }
+            val other = info?.optString("device").orEmpty()
+            if (info != null && other.isNotBlank() && Device.idOf(other) != Device.idOf(device) && info.optLong("at") > p.lastBackupAt) {
+                throw IllegalStateException(
+                    "Your Sheet's backup was saved by another phone (${Device.nameOf(other)}) after this one's last backup, " +
+                        "so it wasn't replaced. Tap Back up now if this phone's data should be the backup."
+                )
+            }
+        }
         val at = System.currentTimeMillis()
         SheetClient.call(p.sheetUrl, JSONObject().apply {
             put("token", p.sheetToken)
             put("action", "backup")
             put("at", at)
             put("rows", rows)
+            put("device", device)
         })
-        repo.prefs.edit { putLong("lastBackupAt", at); putString("backupProblem", "") }
+        repo.prefs.edit { putLong("lastBackupAt", at); putString("backupProblem", ""); putString("lastBackupHash", fingerprint); putLong("backupCheckedAt", at) }
         return Info(at, counts)
     }
+
+    private fun sha1(s: String): String =
+        java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** What the Sheet holds, without changing anything in the app. */
     suspend fun fetch(): Fetched {
@@ -135,7 +164,12 @@ class Backup(private val repo: Repo) {
         try { n += SyncEngine(repo).restore() } catch (e: Exception) { problem = e.message ?: e.javaClass.simpleName }
         repo.rescheduleAll()
         HisaabWidget.refresh(ctx)
-        repo.prefs.edit { putLong("dbSetAsideAt", 0); putLong("resetAt", 0) }
+        // The app now matches that backup, so it counts as this phone's latest; the next change backs up again.
+        repo.prefs.edit {
+            putLong("dbSetAsideAt", 0); putLong("resetAt", 0)
+            if (f.at > 0) putLong("lastBackupAt", f.at)
+            putLong("backupCheckedAt", System.currentTimeMillis()); putString("lastBackupHash", "")
+        }
         return Restored(n, problem)
     }
 }
