@@ -35,7 +35,7 @@ None of SadaPay, UBL, Easypaisa, NayaPay or JazzCash offer a way for outside app
 | Easypaisa, NayaPay, JazzCash | Their app notifications (Settings > Find payments > Turn on) |
 | UBL | Its app notifications and SMS on the phone, and its alert emails, read by your Sheet's script in your own Google account |
 | Any bank SMS | Optional: Settings > Read bank SMS |
-| SadaPay | No alerts, so quick-add: long-press the Hisaab icon > **SadaPay expense** |
+| SadaPay | No alerts, so quick-add: long-press the Hisaab icon > **SadaPay expense**, or the widget's second + button (change the account in Settings > Quick-add account) |
 
 **Turning on notification reading.** Settings > Find payments > **Turn on**, then switch on Hisaab. Because the app wasn't installed from the Play Store, Android may grey the switch out. Then: **App info > ⋮ (top right) > Allow restricted settings**, and try again. The same applies to the SMS permission.
 
