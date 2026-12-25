@@ -23,28 +23,14 @@ class SmsReceiver : BroadcastReceiver() {
                     val text = parts.joinToString("") { it.displayMessageBody ?: "" }
                     if (!TxnParser.looksLikeMoney(text)) continue
                     // A clear payment SMS from a sender the app can't place still counts, under Bank, for you to confirm.
-                    val account = accountFor(sender, text, app.repo.prefs.now.accounts)
-                        ?: (if (TxnParser.parse(text) != null) "Bank" else continue)
+                    val pick = SmsAccounts.pick(sender, text, app.repo.prefs.now)
+                        ?: (if (TxnParser.parse(text) != null) SmsAccounts.Pick("Bank", false) else continue)
                     val at = parts.first().timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
-                    Detector.handle(TxnSource.SMS, sender, account, text, at, key = "sms|$at")
+                    Detector.handle(TxnSource.SMS, sender, pick.account, text, at, key = "sms|$at", unlinked = !pick.known)
                 }
             } finally {
                 pending.finish()
             }
-        }
-    }
-
-    internal fun accountFor(sender: String, text: String, accounts: List<String>): String? {
-        val s = "$sender $text".lowercase()
-        // Your own accounts first, so a bank you added (like HBL) gets its SMS.
-        // The sender's name (like "HBL") decides first, then the message text.
-        val known = (accounts + listOf("SadaPay", "NayaPay", "Easypaisa", "JazzCash", "UBL")).distinct()
-        known.sortedByDescending { it.length }.firstOrNull { BankCatalog.mentions(sender, it) }?.let { return it }
-        // Then the message: the account named as yours ("from your HBL A/C"), not where the money went ("to SadaPay").
-        BankCatalog.accountInText(text.replace(Regex("jazz cash", RegexOption.IGNORE_CASE), "JazzCash"), known)?.let { return it }
-        return when {
-            Regex("\\b(a/c|acct|account|wallet|debited|credited|ibft|raast)\\b").containsMatchIn(s) -> "Bank"
-            else -> null
         }
     }
 }

@@ -39,4 +39,24 @@ object ListenerHealth {
         }
         try { NotificationListenerService.requestRebind(cn) } catch (_: Exception) { }
     }
+
+    /**
+     * Makes sure the reader is connected, without you tapping Reconnect. It asks Android first, and if the
+     * reader still isn't connected a few seconds later (common on Samsung and Xiaomi after the app was
+     * put to sleep), it switches the reader off and on, which is what the Reconnect button does.
+     * Runs when you open the app, when the phone starts, and every 15 minutes in the background.
+     */
+    suspend fun ensure(ctx: Context) {
+        if (!hasAccess(ctx) || connected) return
+        nudge(ctx)
+        kotlinx.coroutines.delay(5_000)
+        if (connected || !hasAccess(ctx)) return
+        nudge(ctx, reset = true)
+        resets++
+        lastResetAt = System.currentTimeMillis()
+    }
+
+    /** How often [ensure] had to switch the reader off and on in this run of the app. */
+    @Volatile var resets = 0
+    @Volatile var lastResetAt = 0L
 }

@@ -139,4 +139,16 @@ class TxnParserTest {
         assertTrue(TxnParser.parse("آپ کو 2,000 روپے موصول ہوئے")!!.isIncome)
         assertTrue(TxnParser.looksLikeMoney("۵۰۰ روپے"))
     }
+
+    // Looser reading for wording the lists don't know, used for linked apps and known SMS senders.
+    @Test fun looseReadsUnknownWording() {
+        val p = TxnParser.loose("Easypaisa: Transaction of 2,500.00 completed. Ref 88213344")!!
+        assertEquals(250000L, p.amount); assertFalse(p.sure)
+        assertTrue(TxnParser.loose("IBFT 5,000.00 credited A/C 1234")!!.isIncome)
+    }
+
+    @Test fun looseStillSkipsCodesAndAds() {
+        assertNull(TxnParser.loose("Your OTP for transaction of Rs 500 is 4421"))
+        assertNull(TxnParser.loose("Big sale! 50% off everything"))
+    }
 }

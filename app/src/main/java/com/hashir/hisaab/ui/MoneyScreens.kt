@@ -551,7 +551,8 @@ fun InboxScreen(nav: NavHostController) {
             item {
                 Text(
                     "These were found in your banking app notifications, SMS, email or recurring bills. " +
-                        "Check each one, then confirm it, edit it, or remove it if it isn't real.",
+                        "Check each one, then confirm it, edit it, or tap Not a payment. Hisaab learns from what you pick, " +
+                            "so the next alert worded the same way is read right.",
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -573,7 +574,10 @@ fun InboxScreen(nav: NavHostController) {
                         modifier = Modifier.padding(start = 64.dp),
                     )
                     Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { scope.launch { repo.deleteTxn(t) } }) { Text("Remove") }
+                        if (t.source == TxnSource.NOTIFICATION || t.source == TxnSource.SMS) TextButton(onClick = {
+                            scope.launch { repo.notAPayment(t) }
+                        }) { Text("Not a payment") }
+                        else TextButton(onClick = { scope.launch { repo.deleteTxn(t) } }) { Text("Remove") }
                         TextButton(onClick = { ui.openTxn(t, false) }) { Text("Edit") }
                         Button(onClick = { scope.launch { repo.confirm(t) } }) {
                             Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Confirm")
@@ -632,6 +636,11 @@ fun TxnEditor(initial: Txn, isNew: Boolean, onClose: () -> Unit) {
                 merchant = if (isTransfer) "" else merchant.trim(), note = note.trim(), timestamp = time,
                 status = TxnStatus.CONFIRMED,
             ))
+            // Added from an alert Hisaab couldn't read: remember its wording, and show it as read.
+            ui.txnFrom?.let { e ->
+                if (type != TxnType.TRANSFER) com.hashir.hisaab.detect.Patterns.learn(ctx, e.sender, e.text, merchant.trim(), type)
+                repo.db.detection().linkTxn(e.id, initial.id, v, type)
+            }
             onClose()
         }
     }
