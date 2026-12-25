@@ -14,8 +14,8 @@ class PatternsTest {
     }
 
     @Test fun sameWordingDifferentPayeeMatches() {
-        val a = Patterns.words("Rs 1,500 moved to Ali Khan via Raast", "Ali Khan")
-        val b = Patterns.words("Rs 900 moved to Sara via Raast", "Sara")
+        val a = Patterns.words("Rs 1,500 moved to Ali Khan via Raast. TID 9981", "Ali Khan")
+        val b = Patterns.words("Rs 900 moved to Sara via Raast. TID 1234", "Sara")
         assertEquals(a, b)
     }
 
