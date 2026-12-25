@@ -18,10 +18,14 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent.action
         if (action == Intent.ACTION_MY_PACKAGE_REPLACED || action == Intent.ACTION_BOOT_COMPLETED) {
             ListenerHealth.nudge(context, reset = action == Intent.ACTION_MY_PACKAGE_REPLACED)
+            com.hashir.hisaab.detect.KeepReadingService.start(context)
         }
         val pending = goAsync()
         app.appScope.launch {
-            try { app.repo.rescheduleAll() } finally { pending.finish() }
+            try {
+                app.repo.rescheduleAll()
+                if (action == Intent.ACTION_BOOT_COMPLETED) ListenerHealth.ensure(context)
+            } finally { pending.finish() }
         }
     }
 }

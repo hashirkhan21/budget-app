@@ -25,6 +25,7 @@ class BankNotificationListener : NotificationListenerService() {
         super.onListenerConnected()
         ListenerHealth.connected = true
         ListenerHealth.connectedAt = System.currentTimeMillis()
+        KeepReadingService.start(this)
         // Pick up payment notifications that arrived while the reader was disconnected.
         // Ones already read are skipped, because the detector remembers what it has seen.
         try {
@@ -47,16 +48,29 @@ class BankNotificationListener : NotificationListenerService() {
         val pkg = sbn.packageName ?: return
         if (pkg == packageName) return
         val prefs = repo.prefs.now
-        val account = prefs.watchedApps[pkg] ?: accountByName(pkg, prefs.accounts)
-        if (account == null && !prefs.learnMode) return
+        val linked = prefs.watchedApps[pkg] ?: accountByName(pkg, prefs.accounts)
+        // Quick exit for the many notifications that can't matter, before reading any text.
+        if (linked == null && (AppKinds.isNever(pkg) || (!prefs.readAllApps && !prefs.learnMode && !AppKinds.isMessages(pkg)))) return
 
         val n = sbn.notification ?: return
         val full = readText(n)
         if (full.isBlank()) return
         // A group summary usually repeats its children, so only use it when it carries the details itself.
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0 && !TxnParser.looksLikeMoney(full)) return
-        // In learn mode, other apps are only logged when the text mentions an amount.
-        if (account == null && !TxnParser.looksLikeMoney(full)) return
+
+        var account = linked
+        var unlinked = false
+        if (linked == null) {
+            // Apps you haven't linked are only looked at when the text mentions an amount.
+            if (!TxnParser.looksLikeMoney(full)) return
+            if (AppKinds.isMessages(pkg)) { readAsSms(sbn, n, prefs); return }
+            // An app you haven't linked whose alert reads like a bank or wallet payment is added for you to
+            // confirm, under the account it names. Shop orders and ads are only noted in What was read.
+            if (prefs.readAllApps && AppKinds.bankish.containsMatchIn(full)) {
+                account = guessAccount(pkg, full, prefs)
+                unlinked = true
+            } else if (!prefs.learnMode) return
+        }
 
         ListenerHealth.lastSeenAt = System.currentTimeMillis()
 
@@ -75,7 +89,7 @@ class BankNotificationListener : NotificationListenerService() {
                 seen[line] = k + 1
                 val text = if (title.isNotEmpty()) "$title\n$line" else line
                 val key = "${sbn.key}|line|$line|$k"
-                scope.launch { Detector.handle(TxnSource.NOTIFICATION, pkg, account, text, sbn.postTime, key) }
+                scope.launch { Detector.handle(TxnSource.NOTIFICATION, pkg, account, text, sbn.postTime, key, unlinked) }
             }
             return
         }
@@ -84,8 +98,41 @@ class BankNotificationListener : NotificationListenerService() {
         // and differs for a new payment, even one worded the same.
         val key = "${sbn.key}|${if (n.`when` > 0) n.`when` else sbn.postTime}"
         scope.launch {
-            Detector.handle(TxnSource.NOTIFICATION, pkg, account, full, sbn.postTime, key)
+            Detector.handle(TxnSource.NOTIFICATION, pkg, account, full, sbn.postTime, key, unlinked)
         }
+    }
+
+    /**
+     * A bank SMS shown by your Messages app. When the SMS reader is on and allowed, it reads the SMS itself, so
+     * this does nothing. Otherwise the notification is read like the SMS, with the conversation's name as the sender.
+     */
+    private fun readAsSms(sbn: StatusBarNotification, n: Notification, prefs: com.hashir.hisaab.data.Prefs.Snapshot) {
+        val smsAllowed = checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (prefs.smsEnabled && smsAllowed) return
+        val ex = n.extras ?: return
+        val sender = (ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: ex.getCharSequence(Notification.EXTRA_TITLE))
+            ?.toString()?.trim().orEmpty().ifEmpty { "SMS" }
+        @Suppress("DEPRECATION")
+        val msgs: Array<Parcelable>? = if (Build.VERSION.SDK_INT >= 33)
+            ex.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
+        else ex.getParcelableArray(Notification.EXTRA_MESSAGES)
+        // The newest message in the conversation, or the notification's text.
+        val body = (msgs?.lastOrNull() as? android.os.Bundle)?.getCharSequence("text")?.toString()
+            ?: (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString()
+            ?: return
+        if (!TxnParser.looksLikeMoney(body)) return
+        val pick = SmsAccounts.pick(sender, body, prefs)
+            ?: (if (TxnParser.parse(body) != null) SmsAccounts.Pick("Bank", false) else return)
+        val at = if (n.`when` > 0) n.`when` else sbn.postTime
+        scope.launch { Detector.handle(TxnSource.SMS, sender, pick.account, body, at, "msgapp|$sender|$body|$at", unlinked = !pick.known) }
+    }
+
+    /** The account an alert from an app you haven't linked belongs to: the bank the app is, the account it names, or Bank. */
+    private fun guessAccount(pkg: String, text: String, prefs: com.hashir.hisaab.data.Prefs.Snapshot): String {
+        val label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+        BankCatalog.match(pkg, label)?.account?.let { a -> prefs.accounts.firstOrNull { it.equals(a, true) }?.let { return it } }
+        BankCatalog.accountInText(text, prefs.accounts)?.let { return it }
+        return "Bank"
     }
 
     private fun hasChildren(sbn: StatusBarNotification): Boolean = try {

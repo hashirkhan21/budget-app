@@ -59,6 +59,12 @@ class Prefs(context: Context) {
         val backupNagUntil: Long,
         /** Last time the Sheet's backup was known to match the app (a backup, a restore, or nothing changed). */
         val backupCheckedAt: Long,
+        /** SMS sender names you tied to an account, like "8558" or "HBL-ALERT", to the account name. */
+        val smsSenders: Map<String, String>,
+        /** Also read payment alerts from apps you haven't linked; they wait in To confirm. */
+        val readAllApps: Boolean,
+        /** Keeps a small notification so Android doesn't stop the payment reader. */
+        val keepReading: Boolean,
     ) {
         /** Your pick if it's still an account, otherwise SadaPay if you have it, otherwise your second account. */
         val quickAccount: String?
@@ -104,6 +110,9 @@ class Prefs(context: Context) {
         deviceId = sp.getString("deviceId", "") ?: "",
         backupNagUntil = sp.getLong("backupNagUntil", 0L),
         backupCheckedAt = sp.getLong("backupCheckedAt", 0L),
+        smsSenders = parseApps(sp.getString("smsSenders", "") ?: ""),
+        readAllApps = sp.getBoolean("readAllApps", true),
+        keepReading = sp.getBoolean("keepReading", true),
     )
 
     fun edit(block: SharedPreferences.Editor.() -> Unit) {
@@ -129,6 +138,9 @@ class Prefs(context: Context) {
 
     fun setEmailSources(map: Map<String, String>) =
         edit { putString("emailSources", map.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+
+    fun setSmsSenders(map: Map<String, String>) =
+        edit { putString("smsSenders", map.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
 
     fun setWatchedApps(map: Map<String, String>) =
         edit { putString("watchedApps", map.entries.joinToString("\n") { "${it.key}=${it.value}" }) }

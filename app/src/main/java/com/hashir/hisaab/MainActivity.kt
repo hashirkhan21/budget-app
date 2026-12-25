@@ -2,6 +2,7 @@ package com.hashir.hisaab
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -121,7 +122,8 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         val app = application as HisaabApp
         app.appScope.launch { RecurringRunner.run(app) }
-        ListenerHealth.nudge(this)
+        app.appScope.launch { ListenerHealth.ensure(app) }
+        com.hashir.hisaab.detect.KeepReadingService.start(this)
     }
 
     companion object {
@@ -225,6 +227,7 @@ private fun AppRoot(incoming: MutableState<Intent?>) {
                 composable("categories") { CategoriesScreen(nav) }
                 composable("recurring") { RecurringScreen(nav) }
                 composable("accounts") { AccountsScreen(nav) }
+                composable("account/{name}") { e -> com.hashir.hisaab.ui.AccountEditScreen(nav, Uri.decode(e.arguments?.getString("name") ?: "")) }
                 composable("sheet") { SheetSetupScreen(nav) }
                 composable("detection") { DetectionScreen(nav) }
                 composable("bankapps") { com.hashir.hisaab.ui.BankAppsScreen(nav) }

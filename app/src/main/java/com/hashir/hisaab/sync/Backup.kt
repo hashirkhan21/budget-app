@@ -261,6 +261,8 @@ object Codec {
         .put("lastRecap", p.lastRecap).put("autoBackup", p.autoBackup).put("defaultsVersion", p.defaultsVersion)
         .put("emailSources", p.emailSources.entries.joinToString("\n") { "${it.key}=${it.value}" })
         .put("accounts", p.accounts.joinToString("|"))
+        .put("smsSenders", p.smsSenders.entries.joinToString("\n") { "${it.key}=${it.value}" })
+        .put("readAllApps", p.readAllApps).put("keepReading", p.keepReading)
         .put("openingBalances", p.openingBalances.entries.joinToString("\n") { "${it.key}=${Money.toRupees(it.value)}" })
 
     fun applySettings(prefs: Prefs, o: JSONObject) = prefs.edit {
@@ -281,6 +283,9 @@ object Codec {
         // Sent to the script again on the next sync, in case the Sheet's list differs.
         putString("emailSourcesSent", "")
         if (o.has("accounts")) putString("accounts", o.getString("accounts"))
+        if (o.has("smsSenders")) putString("smsSenders", o.getString("smsSenders"))
+        if (o.has("readAllApps")) putBoolean("readAllApps", o.getBoolean("readAllApps"))
+        if (o.has("keepReading")) putBoolean("keepReading", o.getBoolean("keepReading"))
         if (o.has("openingBalances")) putString("openingBalances", o.getString("openingBalances"))
     }
 }

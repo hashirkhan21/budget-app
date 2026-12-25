@@ -2,6 +2,7 @@ package com.hashir.hisaab.data
 
 import android.content.Context
 import com.hashir.hisaab.detect.BankCatalog
+import com.hashir.hisaab.detect.Patterns
 import com.hashir.hisaab.detect.TxnParser
 import com.hashir.hisaab.reminders.AlarmScheduler
 import com.hashir.hisaab.reminders.Notifier
@@ -85,6 +86,11 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         writeAccounts(list.filter { it.name != name })
         val sources = prefs.now.emailSources
         if (sources.values.any { it == name }) prefs.setEmailSources(sources.filterValues { it != name })
+        // Apps and SMS senders tied to it stop pointing at an account you can't see.
+        val apps = prefs.now.watchedApps
+        if (apps.values.any { it == name }) prefs.setWatchedApps(apps.filterValues { it != name })
+        val senders = prefs.now.smsSenders
+        if (senders.values.any { it == name }) prefs.setSmsSenders(senders.filterValues { it != name })
         return null
     }
 
@@ -121,6 +127,8 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
         // Email payments name the account too, so they follow the new name instead of splitting the balance.
         val sources = prefs.now.emailSources
         if (sources.values.any { it == old }) prefs.setEmailSources(sources.mapValues { if (it.value == old) n else it.value })
+        val senders = prefs.now.smsSenders
+        if (senders.values.any { it == old }) prefs.setSmsSenders(senders.mapValues { if (it.value == old) n else it.value })
         accountsToPrefs()
         return true
     }
@@ -137,7 +145,20 @@ class Repo(val db: AppDb, val prefs: Prefs, private val context: Context) {
             checkBudget(t, before)
         }
         if (t.status == TxnStatus.CONFIRMED) learn(t)
+        // Confirming or fixing a payment read from an alert teaches Hisaab how that wording reads.
+        if (before != null && t.status == TxnStatus.CONFIRMED && t.type != TxnType.TRANSFER &&
+            (t.source == TxnSource.NOTIFICATION || t.source == TxnSource.SMS) &&
+            (before.status == TxnStatus.PENDING || before.type != t.type)
+        ) {
+            db.detection().byTxn(t.id)?.let { e -> Patterns.learn(context, e.sender, e.text, t.merchant, t.type) }
+        }
         HisaabWidget.refresh(context)
+    }
+
+    /** Removes a payment read from an alert that wasn't one, and remembers that wording, so it isn't added again. */
+    suspend fun notAPayment(t: Txn) {
+        db.detection().byTxn(t.id)?.let { e -> Patterns.learn(context, e.sender, e.text, t.merchant, Patterns.IGNORE) }
+        deleteTxn(t)
     }
 
     /** Moves a payment to the Recycle bin. It stops counting everywhere and leaves the Sheet at the next sync. */

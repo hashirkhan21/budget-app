@@ -55,6 +55,9 @@ object Workers {
         }
         val daily = PeriodicWorkRequestBuilder<DailyWorker>(12, TimeUnit.HOURS).build()
         wm.enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.KEEP, daily)
+        // Every 15 minutes (Android's shortest), checks the payment reader is still connected and reconnects it if not.
+        val watch = PeriodicWorkRequestBuilder<ReaderWatchWorker>(15, TimeUnit.MINUTES).build()
+        wm.enqueueUniquePeriodicWork("reader-watch", ExistingPeriodicWorkPolicy.KEEP, watch)
     }
 
     /** Refreshes the widget just after the budget month turns over, so it doesn't show last month for hours. */
@@ -100,7 +103,7 @@ class DailyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         repo.emptyBinOlderThan()
         repo.db.detection().trim(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
         MonthlyRecap.maybeSend(applicationContext)
-        com.hashir.hisaab.detect.ListenerHealth.nudge(applicationContext)
+        com.hashir.hisaab.detect.ListenerHealth.ensure(applicationContext)
         com.hashir.hisaab.widget.HisaabWidget.refresh(applicationContext)
         return Result.success()
     }
@@ -214,6 +217,14 @@ class WidgetWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         com.hashir.hisaab.widget.HisaabWidget.refresh(applicationContext)
         val day = (applicationContext as HisaabApp).repo.prefs.now.startOfMonthDay
         Workers.scheduleWidgetAt(applicationContext, Periods.period(0, day).end)
+        return Result.success()
+    }
+}
+
+/** Reconnects the payment reader if Android stopped it, so you don't have to tap Reconnect. */
+class ReaderWatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        com.hashir.hisaab.detect.ListenerHealth.ensure(applicationContext)
         return Result.success()
     }
 }

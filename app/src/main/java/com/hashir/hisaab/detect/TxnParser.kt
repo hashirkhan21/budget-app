@@ -156,6 +156,45 @@ object TxnParser {
         return Parsed(amount, isIncome, merchant(text, isIncome))
     }
 
+    /** Words that show a message is about money moving in an account, used when the wording isn't one the lists know. */
+    private val evidence = Regex(
+        "\\b(transaction|txn|trx|tid|ref|rrn|payment|paid|pay|transfer|transferred|sent|received|a/c|acct|account|wallet|" +
+            "card|ibft|raast|debit|credit|debited|credited|deducted|withdraw\\w*|deposit\\w*|purchase\\w*|merchant|bill|" +
+            "top ?up|load|cash ?out|cash ?in|refund\\w*|successful(?:ly)?|completed)\\b",
+        opt
+    )
+
+    /**
+     * A second, looser reading for the banking apps and SMS senders you use, for wording the lists above don't
+     * know. It needs an amount and some sign of money moving, and still skips codes, failures, requests and
+     * pending payments. What it finds is never counted as certain: it waits in To confirm, and what you
+     * confirm there teaches Hisaab the wording (see [Patterns]).
+     */
+    fun loose(raw: String): Parsed? {
+        val text = withoutFooters(urdu(raw)).replace(Regex("\\s+"), " ")
+        if (!reversal.containsMatchIn(text) && skip.containsMatchIn(text)) return null
+        if (!evidence.containsMatchIn(text)) return null
+        val amount = findAmount(text) ?: findBareAmount(text) ?: findAnyAmount(text) ?: return null
+        if (amount <= 0) return null
+        val lower = text.lowercase()
+        val e = earliest(lower, expenseWords)
+        val i = earliest(lower, incomeWords)
+        val isIncome = reversal.containsMatchIn(text) || toYou.containsMatchIn(text) ||
+            (i != null && (e == null || i <= e))
+        return Parsed(amount, isIncome, merchant(text, isIncome), sure = false)
+    }
+
+    /** Any money-looking number, like "5,000.00" or "1500.50", when nothing marks it as Rs. Plain whole numbers under 4 digits and IDs are left out. */
+    private fun findAnyAmount(text: String): Long? {
+        for (m in Regex("(?<![0-9A-Za-z*])([0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]{1,2})?|[0-9]{1,7}\\.[0-9]{2})(?![0-9])").findAll(text)) {
+            val before = text.substring(maxOf(0, m.range.first - 24), m.range.first)
+            if (balanceBefore.containsMatchIn(before) || idBefore.containsMatchIn(before) || feeBefore.containsMatchIn(before)) continue
+            val v = com.hashir.hisaab.data.Money.parse(m.groupValues[1]) ?: continue
+            if (v > 0) return v
+        }
+        return null
+    }
+
     /** Words just before an amount that mean it's a balance or limit, not the payment. Whole words only, so "Iqbal" and "Global" are fine. */
     private val balanceBefore = Regex(
         "\\b(?:bal|balance|avl|avail|available|limit|lmt|closing|outstanding)\\b[^0-9]{0,14}$", opt

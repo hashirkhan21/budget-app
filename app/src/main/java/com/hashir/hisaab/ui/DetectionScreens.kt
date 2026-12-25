@@ -97,6 +97,7 @@ import com.hashir.hisaab.data.Money
 import com.hashir.hisaab.data.Prefs
 import com.hashir.hisaab.data.Recurring
 import com.hashir.hisaab.data.Txn
+import com.hashir.hisaab.data.TxnSource
 import com.hashir.hisaab.data.TxnType
 import com.hashir.hisaab.detect.Detector
 import com.hashir.hisaab.detect.ListenerHealth
@@ -154,8 +155,8 @@ fun DetectionScreen(nav: NavHostController) {
                         if (listenerOn && !connected) {
                             Text(
                                 "This usually happens after an update or when the phone's battery saver puts the app to sleep. " +
-                                    "Tap Reconnect. If this card stays red, turn Hisaab off and on again under Notification access, " +
-                                    "and follow the battery steps.",
+                                    "Hisaab now reconnects by itself within a few seconds of opening the app, and checks every 15 minutes. " +
+                                    "If this card stays red, tap Reconnect, turn on Keep payment reading on below, and follow the battery steps.",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         } else {
@@ -215,7 +216,7 @@ fun DetectionScreen(nav: NavHostController) {
                     OutlinedTextField(test, { test = it }, label = { Text("Paste a payment notification or SMS") },
                         minLines = 2, modifier = Modifier.fillMaxWidth())
                     if (test.isNotBlank()) {
-                        val p = TxnParser.parse(test, fromWallet = true)
+                        val p = Detector.read("", test)
                         Text(
                             if (p == null) "Not recognised as a payment."
                             else "${if (p.isIncome) "Received" else "Spent"} ${Money.fmt(p.amount, prefs.currency)}" +
@@ -247,6 +248,40 @@ fun DetectionScreen(nav: NavHostController) {
                             TextButton(onClick = { apps = Prefs.DEFAULT_APPS }) { Text("Reset to default") }
                         }
                     }
+                }
+            }
+            item {
+                SwitchRow(
+                    "Keep payment reading on",
+                    "Shows one silent notification so Samsung and other phones don't stop the reader. Recommended",
+                    prefs.keepReading,
+                ) { on ->
+                    repo.prefs.edit { putBoolean("keepReading", on) }
+                    if (on) com.hashir.hisaab.detect.KeepReadingService.start(ctx) else com.hashir.hisaab.detect.KeepReadingService.stop(ctx)
+                }
+            }
+            item {
+                SwitchRow(
+                    "Read payments from other apps too",
+                    "Alerts from bank and wallet apps you haven't linked, and bank SMS shown by your Messages app, " +
+                        "are added for you to confirm. Chats like WhatsApp and email apps are never read",
+                    prefs.readAllApps,
+                ) { on -> repo.prefs.edit { putBoolean("readAllApps", on) } }
+            }
+            item {
+                val learned = remember(log.size) { com.hashir.hisaab.detect.Patterns.count(ctx) }
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Text("What Hisaab has learned", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "When you confirm or fix a payment read from an alert, or tap Not a payment, Hisaab remembers how that " +
+                            "app or sender words its alerts, so the next one is read right. It has learned $learned " +
+                            "wording${if (learned == 1) "" else "s"} so far. Only the common words are kept, on this phone.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (learned > 0) TextButton(onClick = {
+                        com.hashir.hisaab.detect.Patterns.clear(ctx)
+                        Toast.makeText(ctx, "Forgot what it learned", Toast.LENGTH_SHORT).show()
+                    }) { Text("Forget what it learned") }
                 }
             }
             item {
@@ -311,8 +346,10 @@ fun DetectionScreen(nav: NavHostController) {
                                             ?: prefs.accounts.firstOrNull() ?: "Cash",
                                         merchant = p?.merchant ?: "",
                                         timestamp = e.at,
+                                        source = if (e.source == "EMAIL") TxnSource.EMAIL else e.source,
                                     ),
                                     true,
+                                    from = e,
                                 )
                             }) { Text("Add as payment") }
                         }

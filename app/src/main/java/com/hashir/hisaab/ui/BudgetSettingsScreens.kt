@@ -491,9 +491,8 @@ fun AccountsScreen(nav: NavHostController) {
     Scaffold(topBar = { BackBar("Accounts", { nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad)) {
             item {
-                Text("The first account is picked by default when you add something. " +
-                    "Tap an account to enter what's in it now, and Hisaab keeps its balance up to date from there. " +
-                    "Renaming an account renames it on all its payments too.",
+                Text("Tap a wallet or account to edit it: its name, balance, the apps and SMS senders that feed it, " +
+                    "and its latest payments. The first account is picked by default when you add something.",
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
             items(prefs.accounts) { a ->
@@ -501,14 +500,11 @@ fun AccountsScreen(nav: NavHostController) {
                 ListItem(
                     headlineContent = { Text(a) },
                     supportingContent = { Text("Balance " + Money.fmt(balances[a] ?: 0L, prefs.currency)) },
-                    modifier = Modifier.clickable { setting = a },
+                    modifier = Modifier.clickable { nav.navigate(accountRoute(a)) },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (i > 0) TextButton(onClick = { scope.launch { repo.makeDefaultAccount(a) } }) { Text("Default") }
-                            IconButton(onClick = { renaming = a }) { Icon(Icons.Filled.Edit, "Rename $a") }
-                            IconButton(onClick = { scope.launch { removeProblem = repo.removeAccount(a) } }, enabled = prefs.accounts.size > 1) {
-                                Icon(Icons.Filled.Delete, "Remove $a")
-                            }
+                            if (i == 0) Text("Default", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            IconButton(onClick = { nav.navigate(accountRoute(a)) }) { Icon(Icons.Filled.Edit, "Edit $a") }
                         }
                     },
                 )

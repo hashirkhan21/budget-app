@@ -20,12 +20,14 @@ class UiState(private val scope: CoroutineScope) {
 
     var txn by mutableStateOf<Txn?>(null)
     var txnIsNew by mutableStateOf(false)
+    /** The alert a payment is being added from, so saving it teaches Hisaab that wording. */
+    var txnFrom by mutableStateOf<com.hashir.hisaab.data.DetectionEntry?>(null)
     var task by mutableStateOf<TaskItem?>(null)
     var taskIsNew by mutableStateOf(false)
     var reminder by mutableStateOf<Reminder?>(null)
     var reminderIsNew by mutableStateOf(false)
 
-    fun openTxn(t: Txn, isNew: Boolean) { txn = t; txnIsNew = isNew }
+    fun openTxn(t: Txn, isNew: Boolean, from: com.hashir.hisaab.data.DetectionEntry? = null) { txn = t; txnIsNew = isNew; txnFrom = from }
     fun openTask(t: TaskItem, isNew: Boolean) { task = t; taskIsNew = isNew }
     fun openReminder(r: Reminder, isNew: Boolean) { reminder = r; reminderIsNew = isNew }
 
@@ -56,7 +58,7 @@ val LocalUi = staticCompositionLocalOf<UiState> { error("No UiState") }
 fun Editors(ui: UiState) {
     // Keyed on the item opened, so opening another one (like the widget's + while an edit is open)
     // starts a fresh editor instead of keeping the last one's typed values.
-    ui.txn?.let { androidx.compose.runtime.key(System.identityHashCode(it)) { TxnEditor(it, ui.txnIsNew) { ui.txn = null } } }
+    ui.txn?.let { androidx.compose.runtime.key(System.identityHashCode(it)) { TxnEditor(it, ui.txnIsNew) { ui.txn = null; ui.txnFrom = null } } }
     ui.task?.let { androidx.compose.runtime.key(System.identityHashCode(it)) { TaskEditor(it, ui.taskIsNew) { ui.task = null } } }
     ui.reminder?.let { androidx.compose.runtime.key(System.identityHashCode(it)) { ReminderEditor(it, ui.reminderIsNew) { ui.reminder = null } } }
 }

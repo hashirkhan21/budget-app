@@ -98,6 +98,11 @@ interface TxnDao {
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun hardDelete(id: String)
 
+    /** The latest payments in or out of one account. */
+    @Query("""SELECT * FROM transactions WHERE deleted = 0 AND (account = :account OR toAccount = :account)
+        ORDER BY timestamp DESC LIMIT 15""")
+    fun recentFor(account: String): Flow<List<Txn>>
+
     /** Money in minus money out per account, counting transfers out. Transfers in are in [transfersIn]. */
     @Query("""SELECT account AS name, SUM(CASE WHEN type = 'INCOME' THEN amount ELSE -amount END) AS total
         FROM transactions WHERE deleted = 0 AND status = 'CONFIRMED' GROUP BY account""")
@@ -281,6 +286,10 @@ data class TxnText(val txnId: String, val text: String)
 
 @Dao
 interface DetectionDao {
+    /** The alert a payment was read from, if any. */
+    @Query("SELECT * FROM detection_log WHERE txnId = :txnId ORDER BY at DESC LIMIT 1")
+    suspend fun byTxn(txnId: String): DetectionEntry?
+
     @Query("SELECT * FROM detection_log WHERE hidden = 0 ORDER BY at DESC LIMIT 200")
     fun recent(): Flow<List<DetectionEntry>>
 
