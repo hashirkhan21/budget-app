@@ -27,7 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,8 +64,9 @@ fun AccountEditScreen(nav: NavHostController, name: String) {
     val cats by remember { repo.db.categories().all() }.collectAsState(initial = emptyList())
     val catMap = cats.associateBy { it.id }
     val balance = Budgets.balances(prefs.accounts, prefs.openingBalances, net, tIn).toMap()[name] ?: 0L
-    val labels by produceState(emptyMap<String, String>(), prefs.watchedApps) {
-        value = withContext(Dispatchers.IO) {
+    var labels by remember { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(prefs.watchedApps) {
+        labels = withContext(Dispatchers.IO) {
             val pm = ctx.packageManager
             prefs.watchedApps.keys.associateWith { pkg ->
                 try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
