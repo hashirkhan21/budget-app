@@ -16,6 +16,21 @@ A personal Android app (Android 8 or newer, such as a Samsung S25 FE or a Redmi 
 
 Setup steps, the Sheet script, the signing key and how to move to a new phone are in [SETUP.md](SETUP.md).
 
+## Code map
+
+All app code is in `app/src/main/java/com/hashir/hisaab/`.
+
+| Package | What it does |
+| --- | --- |
+| `data/` | Room database encrypted with SQLCipher (`AppDb`, `DbKey`), entities and DAOs, budget and period maths, duplicate detection, the repository the screens use |
+| `detect/` | Finding payments: the bank and wallet notification listener, the SMS receiver, the parser that turns an alert into an amount and payee, and the catalogue of known banking apps |
+| `sync/` | Google Sheet sync and full backup and restore, run by WorkManager workers |
+| `reminders/` | Exact alarms for reminders, re-armed after a reboot, and the app's notifications |
+| `ui/` | Jetpack Compose screens: dashboard, transactions, budgets, tasks, settings, recycle bin |
+| `widget/` | Home screen widget and the quick-add shortcut |
+
+Unit tests for the money, period, budget, bill, duplicate, payment parsing and backup logic are in `app/src/test/`, and CI runs them with Android lint before every build.
+
 ## Builds
 
 GitHub Actions runs the unit tests and Android lint, then builds a signed release APK on every push to `main` and publishes it as the **latest** release. Branches named `build-test/...` get the same checks with a throwaway key and publish nothing. The signing key is made during the build from the `SIGNING_SEED` repository secret, so no key or password is stored in this repo. See "The signing key" in SETUP.md.
