@@ -2,6 +2,8 @@ name: Build APK
 on:
   push:
     branches: [ main, 'build-test/**' ]
+    # A docs-only change doesn't need a new signed release.
+    paths-ignore: [ '**.md', 'docs/**' ]
   workflow_dispatch:
 
 permissions:
